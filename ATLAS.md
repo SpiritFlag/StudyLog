@@ -17,7 +17,9 @@ Next.js App Router, React, TypeScript, Tailwind CSS와 CSS Modules를 사용한�
 
 - 대상 DB를 확인한 후 `npm run db:migrate`로 `drizzle/`의 초기 마이그레이션을 적용한다. 마이그레이션 도구는 `DATABASE_URL_UNPOOLED`가 있으면 그 값을 사용하고, 없으면 `DATABASE_URL`을 사용한다.
 - Clerk 키를 제공한 환경에서는 로그인 후 서버가 확인한 사용자 ID로만 데이터를 읽고 쓴다. 프로덕션이나 Vercel 환경은 로컬 모드를 사용할 수 없다.
-- GitHub 연결 대상은 `SpiritFlag/StudyLog`, 도메인 계획은 `dev-studylog.spiritflag.work`와 `studylog.spiritflag.work`다. GitHub·Vercel 연결, 환경 변수, Clerk 도메인 및 DNS 설정은 각 서비스에서 확인해야 한다. 프로젝트 정책에 따라 상용 배포는 사용자 승인이 필요하다.
+- GitHub 저장소 `SpiritFlag/StudyLog`의 기본 브랜치는 `develop`이다. Vercel 프로젝트 `spiritflag-universe/study-log`는 GitHub의 `main`을 Production으로, `develop`을 Preview로 배포한다. 상용 배포는 사용자 승인이 필요하다.
+- Neon의 `develop` 브랜치는 GitHub `develop`의 Preview 전용 데이터베이스다. StudyLog 인증에는 기존 공용 Clerk 앱을 사용한다.
+- 예정 도메인은 개발용 `dev-studylog.spiritflag.work`와 운영용 `studylog.spiritflag.work`다.
 
 ## 기록과 동시성
 
