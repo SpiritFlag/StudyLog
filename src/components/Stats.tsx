@@ -9,10 +9,10 @@ import {
   Layers3,
   TrendingUp,
 } from "lucide-react";
-import { DEFAULT_GROUP_ID, type StudyActivity, type StudyState } from "@/lib/study";
+import { DEFAULT_GROUP_ID, type StudyState } from "@/lib/study";
 import {
   cumulative,
-  activityLabels,
+  studyKindLabels,
   inStudyGroup,
   leadingSubject,
   periodBounds,
@@ -20,6 +20,7 @@ import {
   studyDay,
   summary,
   type DayStats,
+  type StudyKind,
 } from "@/lib/analytics";
 import styles from "./analysis.module.css";
 
@@ -29,7 +30,7 @@ type Sample = {
   date: string;
   seconds: number;
   subjectSeconds: Record<string, number>;
-  subjectActivities?: DayStats["subjectActivities"];
+  studyKindSeconds?: DayStats["studyKindSeconds"];
 };
 const modeNames = { day: "일", week: "주", month: "월" };
 const fmt = (seconds: number) => {
@@ -43,12 +44,13 @@ const shortDate = (day: string) => day.slice(5).replace("-", ".");
 const weekLabels = ["일", "월", "화", "수", "목", "금", "토"];
 const weekday = (day: string) => new Date(day + "T12:00:00Z").getUTCDay();
 const dateMin = (a: string, b: string) => (a < b ? a : b);
-const activities: StudyActivity[] = ["lecture", "review", "unspecified"];
-function activityColor(color: string, activity: StudyActivity) {
-  if (activity === "review") return `color-mix(in srgb, ${color} 48%, #fff)`;
-  if (activity === "unspecified") return `repeating-linear-gradient(135deg, ${color} 0 3px, #263637 3px 4px)`;
-  return color;
-}
+const studyKinds: StudyKind[] = ["lecture", "review", "side", "unspecified"];
+const kindColors: Record<StudyKind, string> = {
+  lecture: "#8bb55a",
+  review: "#d6efae",
+  side: "#91c7cb",
+  unspecified: "repeating-linear-gradient(135deg, #92a19c 0 3px, #536864 3px 4px)",
+};
 function Bars({ samples, state }: { samples: Sample[]; state: StudyState }) {
   const max = Math.max(
     3600,
@@ -63,13 +65,11 @@ function Bars({ samples, state }: { samples: Sample[]; state: StudyState }) {
       </div>
       <div className="bars">
         {samples.map((s, i) => {
-          const segments = s.subjectActivities
-            ? activities.flatMap((activity) => state.subjects.map((sub) => ({
-                key: sub.id + "/" + activity,
-                label: sub.name + " " + activityLabels[activity],
-                color: activityColor(sub.color, activity),
-                seconds: s.subjectActivities?.[sub.id]?.[activity] ?? 0,
-              })))
+          const kinds = s.studyKindSeconds;
+          const segments = kinds
+            ? studyKinds.map((kind) => ({
+                key: kind, label: studyKindLabels[kind], color: kindColors[kind], seconds: kinds[kind],
+              }))
             : state.subjects.map((sub) => ({ key: sub.id, label: sub.name, color: sub.color, seconds: s.subjectSeconds[sub.id] ?? 0 }));
           const visible = segments.filter((segment) => segment.seconds > 0);
           const label = [s.date, "총 " + fmt(s.seconds), ...visible.map((v) => v.label + " " + fmt(v.seconds))].join(" · ");
@@ -155,11 +155,9 @@ export function WeekCard({
         }))}
         state={state}
       />
-      <Legend state={state} values={week.subjectSeconds} />
       <div className="legend" aria-label="공부 유형">
-        {activities.filter((activity) => activity !== "unspecified" || week.days.some((d) =>
-          Object.values(d.subjectActivities).some((value) => value.unspecified > 0))).map((activity) => (
-          <span key={activity}><i style={{ background: activityColor("#7f9b97", activity) }} />{activityLabels[activity]}</span>
+        {studyKinds.filter((kind) => kind !== "unspecified" || week.days.some((d) => d.studyKindSeconds.unspecified > 0)).map((kind) => (
+          <span key={kind}><i style={{ background: kindColors[kind] }} />{studyKindLabels[kind]}</span>
         ))}
       </div>
     </section>

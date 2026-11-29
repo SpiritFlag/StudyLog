@@ -20,7 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudyState, StudyAction } from "@/lib/study";
 import { studyDay } from "@/lib/analytics";
 import { TimerView, HistoryView } from "./session";
-import { Analytics, WeekCard } from "./Stats";
+import { Analytics } from "./Stats";
 import Settings from "./Settings";
 import StudyGoals from "./StudyGoals";
 
@@ -333,10 +333,6 @@ function Workspace({ account }: { account: boolean }) {
               act={act}
               now={now}
               onManageSubjects={manage}
-            />
-            <WeekCard
-              state={snapshot.state}
-              now={now}
               onMore={() => go("stats")}
             />
             <HistoryView

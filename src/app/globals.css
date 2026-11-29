@@ -710,14 +710,6 @@ a {
     transform: rotate(360deg);
   }
 }
-@media (min-width: 1180px) {
-  .today-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
-  }
-  .today-grid > :first-child {
-    grid-column: 1/-1;
-  }
-}
 @media (max-width: 980px) {
   .rail {
     width: 176px;

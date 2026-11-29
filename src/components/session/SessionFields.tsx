@@ -12,10 +12,12 @@ export type StudySelection = {
   lessonId: string | null;
 };
 
-export function recentSubject(state: StudyState): string {
+export function recentSubject(state: StudyState, subjects = state.subjects): string {
   let latest = -Infinity;
-  let subjectId = state.subjects[0]?.id || "";
+  let subjectId = subjects[0]?.id || "";
+  const eligible = new Set(subjects.map((subject) => subject.id));
   for (const session of state.sessions) {
+    if (!eligible.has(session.subjectId)) continue;
     const time = session.startedAt ? Date.parse(session.startedAt) : session.day ? dayStart(session.day) : -Infinity;
     if (time >= latest) {
       latest = time;
@@ -23,6 +25,12 @@ export function recentSubject(state: StudyState): string {
     }
   }
   return subjectId;
+}
+
+export function todaySubject(state: StudyState, today: string): string {
+  const scheduled = state.subjects.filter((subject) =>
+    schedulePlan(state, subject.id).some((day) => day.date === today));
+  return recentSubject(state, scheduled.length ? scheduled : state.subjects);
 }
 
 export function sessionSelection(session: Session): StudySelection {
@@ -50,16 +58,35 @@ export function SubjectOptions({ state }: { state: StudyState }) {
   ));
 }
 
-export function StudyFields({
-  state, selection, onChange, chooseMode = true,
-}: {
+type FieldProps = {
   state: StudyState;
   selection: StudySelection;
   onChange: (selection: StudySelection) => void;
-  chooseMode?: boolean;
-}) {
+};
+
+export function PlanFields({ state, selection, onChange }: FieldProps) {
   const days = schedulePlan(state, selection.subjectId);
+  if (!days.length) return null;
   const selectedDay = days.find((day) => day.id === selection.planDayId);
+  return <>
+    <label className={styles.field}>
+      계획 일차
+      <select value={selectedDay?.id ?? ""} onChange={(e) => onChange({ ...selection, planDayId: e.target.value || null, lessonId: null })}>
+        <option value="">일차 지정 안 함</option>
+        {days.map((day) => <option key={day.id} value={day.id}>{day.number}일차 · {day.date}</option>)}
+      </select>
+    </label>
+    <label className={styles.field}>
+      학습 차시
+      <select disabled={!selectedDay?.lessons.length} value={selection.lessonId ?? ""} onChange={(e) => onChange({ ...selection, lessonId: e.target.value || null })}>
+        <option value="">차시 없이 공부</option>
+        {selectedDay?.lessons.map((lesson) => <option value={lesson.id} key={lesson.id}>{lesson.title}</option>)}
+      </select>
+    </label>
+  </>;
+}
+
+export function StudyFields({ state, selection, onChange }: FieldProps) {
   return (
     <div className={styles.studyFields}>
       <label className={styles.field}>
@@ -68,36 +95,17 @@ export function StudyFields({
           {Object.entries(activityLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      {chooseMode && (
-        <label className={styles.field}>
-          기록 구분
-          <select value={selection.mode} onChange={(e) => {
-            const mode = e.target.value as StudyMode;
-            onChange(mode === "side" ? { ...selection, mode, planDayId: null, lessonId: null } : { ...selection, mode });
-          }}>
-            <option value="main">본공부</option>
-            <option value="side">틈공부</option>
-          </select>
-        </label>
-      )}
-      {days.length > 0 && (!chooseMode || selection.mode === "main") && (
-        <>
-          <label className={styles.field}>
-            계획 일차
-            <select value={selectedDay?.id ?? ""} onChange={(e) => onChange({ ...selection, planDayId: e.target.value || null, lessonId: null })}>
-              <option value="">일차 지정 안 함</option>
-              {days.map((day) => <option key={day.id} value={day.id}>{day.number}일차 · {day.date}</option>)}
-            </select>
-          </label>
-          <label className={styles.field}>
-            학습 차시
-            <select disabled={!selectedDay?.lessons.length} value={selection.lessonId ?? ""} onChange={(e) => onChange({ ...selection, lessonId: e.target.value || null })}>
-              <option value="">차시 없이 공부</option>
-              {selectedDay?.lessons.map((lesson) => <option value={lesson.id} key={lesson.id}>{lesson.title}</option>)}
-            </select>
-          </label>
-        </>
-      )}
+      <label className={styles.field}>
+        기록 구분
+        <select value={selection.mode} onChange={(e) => {
+          const mode = e.target.value as StudyMode;
+          onChange(mode === "side" ? { ...selection, mode, planDayId: null, lessonId: null } : { ...selection, mode });
+        }}>
+          <option value="main">본공부</option>
+          <option value="side">틈공부</option>
+        </select>
+      </label>
+      {selection.mode === "main" && <PlanFields state={state} selection={selection} onChange={onChange} />}
     </div>
   );
 }

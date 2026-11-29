@@ -114,73 +114,22 @@
 .stopButton span {
   font-size: 9px;
 }
-.landscape {
+.hero :global(.week-card) {
   min-width: 0;
-  position: relative;
-  overflow: hidden;
-  min-height: 204px;
-  background: #384352;
+  border: none;
+  border-inline-start: 1px solid var(--s-border);
+  border-radius: 0;
+  padding: 18px 22px;
 }
-.trackCanvas {
-  display: block;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: calc(100% - 48px);
-  image-rendering: pixelated;
+.hero :global(.panel-top) {
+  margin-bottom: 5px;
 }
-.trackCaption {
-  position: absolute;
-  top: 12px;
-  left: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #f4f2e9;
-  border: 1px solid #a7acc03b;
-  border-radius: 20px;
-  padding: 4px 9px;
-  background: #192535bd;
-  font-size: 10px;
-  line-height: 1.3;
-  letter-spacing: 0.015em;
+.hero :global(.chart-total) {
+  font-size: 20px;
 }
-.untimedKey {
-  border-left: 1px solid #a7acc05c;
-  padding-left: 7px;
-  font-size: 10px;
-  color: #e4dfd3;
-}
-.trackCaption strong {
-  font-variant-numeric: tabular-nums;
-  color: #e6f4a1;
-}
-.trackStats {
-  position: absolute;
-  bottom: 0;
-  inset-inline: 0;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 14px;
-  background: #1a2826;
-  border-top: 1px solid #b0be8d2a;
-}
-.trackStats div {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 11px;
-  color: #a8b6ab;
-}
-.trackStats strong {
-  color: #edecd9;
-  font-size: 12px;
-  font-weight: 640;
+.hero :global(.bars-wrap) {
+  height: 110px;
+  margin-top: 6px;
 }
 .subjectsPanel,
 .historyPanel {
@@ -319,15 +268,47 @@
   margin-top: 13px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.startActions {
+.timerControls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
+  align-items: flex-end;
+  gap: 12px 24px;
 }
-.startActions .textButton {
+.timerControls .studyFields {
+  flex: 1 1 300px;
+}
+.timerControls .studyFields:empty {
+  display: none;
+}
+.timerControls .textButton {
   margin-left: auto;
+}
+.startActions {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #0e1918;
+  border: 1px solid var(--s-border);
+}
+.startActions button {
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--s-text);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.startActions button:hover {
+  background: #2a3e34;
+}
+.startActions button[aria-pressed="true"] {
+  background: var(--s-lime);
+  color: #263019;
+  opacity: 1;
 }
 .dailyLessons {
   border-top: 1px solid var(--s-border);
@@ -660,15 +641,6 @@
   .timerDigits {
     font-size: clamp(32px, 6.7vw, 48px);
   }
-  .landscape {
-    min-height: 180px;
-  }
-  .trackStats {
-    padding-inline: 8px;
-  }
-  .trackStats div {
-    gap: 4px;
-  }
   .subjectsPanel,
   .historyPanel {
     padding: 16px;
@@ -687,20 +659,6 @@
   }
   .timerTop {
     font-size: 12px;
-  }
-  .landscape {
-    min-height: 148px;
-  }
-  .trackCanvas {
-    height: calc(100% - 44px);
-  }
-  .trackStats {
-    height: 44px;
-    padding-inline: 12px;
-  }
-  .trackCaption {
-    top: 8px;
-    left: 10px;
   }
   .emptyStart {
     flex-wrap: wrap;
@@ -729,8 +687,10 @@
   .timerDigits {
     font-size: clamp(42px, 16cqw, 60px);
   }
-  .landscape {
-    min-height: 148px;
+  .hero :global(.week-card) {
+    border-inline-start: 0;
+    border-top: 1px solid var(--s-border);
+    padding: 16px 19px;
   }
 }
 @media (max-width: 340px) {
@@ -740,11 +700,5 @@
   }
   .historyFirst {
     flex-wrap: wrap;
-  }
-  .trackStats div {
-    font-size: 10px;
-  }
-  .trackStats strong {
-    font-size: 10px;
   }
 }

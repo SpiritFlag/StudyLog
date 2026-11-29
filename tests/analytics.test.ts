@@ -28,6 +28,7 @@ test("group heatmap uses longest subject including side sessions and day total a
   assert.equal(leadingSubject(scope, stats)?.id, "behavior");
   assert.deepEqual(stats.subjectActivities.accounting, { lecture: 37 * 60, review: 12 * 60, unspecified: 60 });
   assert.equal(stats.subjectActivities.behavior.review, 51 * 60);
+  assert.deepEqual(stats.studyKindSeconds, { lecture: 37 * 60, review: 12 * 60, side: 51 * 60, unspecified: 60 });
   assert.equal(stats.subjectSeconds.other, undefined);
   assert.equal(leadingSubject(scope, dayStats(scope, "2026-12-03")), undefined);
   state.sessions[3].minutes = 50;

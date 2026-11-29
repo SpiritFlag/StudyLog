@@ -52,7 +52,8 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
   const picker = page.getByRole("combobox", { name: "오늘의 과목" });
   await expect(picker.locator("option:checked")).toHaveText("인적자원관리");
   await picker.selectOption({ label: "회계학" });
-  await page.getByRole("button", { name: "본공부 시작", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "최근 7일" })).toHaveCount(1);
+  await page.getByRole("button", { name: "강의", exact: true }).click();
   await expect(page.getByRole("button", { name: "종료", exact: true })).toBeVisible();
   const beforeSwitch = (await snapshot(page)).sessions.find(s => s.startedAt && !s.endedAt)!;
   expect(beforeSwitch.startedAt).toBeTruthy();
@@ -68,8 +69,7 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
     expect((await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id).toBe(beforeSwitch.id);
     await checkWidth(mobile);
     await mobile.screenshot({ path: info.outputPath("mobile-timer.png"), fullPage: true });
-    await mobile.getByRole("combobox", { name: "학습 유형" }).selectOption("review");
-    await mobile.getByRole("button", { name: "본공부로 전환", exact: true }).click();
+    await mobile.getByRole("button", { name: "복습", exact: true }).click();
     await expect.poll(async () => (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id)
       .not.toBe(beforeSwitch.id);
     const reviewing = (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)!;
@@ -77,13 +77,15 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
     expect(reviewing.activity).toBe("review");
     expect((await snapshot(mobile)).sessions.find(s => s.id === beforeSwitch.id)!.endedAt).toBe(reviewing.startedAt);
     await mobile.getByRole("combobox", { name: "오늘의 과목" }).selectOption({ label: "마케팅원론" });
-    await mobile.getByRole("button", { name: "틈공부로 전환", exact: true }).click();
+    await mobile.getByRole("button", { name: "틈공부", exact: true }).click();
     await expect.poll(async () => (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id)
       .not.toBe(reviewing.id);
     const switched = await snapshot(mobile);
     const current = switched.sessions.find(s => s.startedAt && !s.endedAt)!;
     expect(switched.sessions.find(s => s.id === reviewing.id)!.endedAt).toBe(current.startedAt);
     expect(current.mode).toBe("side");
+    expect(current.lessonId).toBeNull();
+    expect(current.planDayId).toBeNull();
     const startMs = Date.parse(current.startedAt!);
     // Pick a real, past second later than the recorded start for the correction field.
     const correctedMs = (Math.floor(startMs / 1000) + 1) * 1000;

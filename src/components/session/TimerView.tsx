@@ -3,11 +3,10 @@
 import { useMemo, useState } from "react";
 import { Clock3, Square } from "lucide-react";
 import { activeSession, type Session } from "@/lib/study";
-import { activityLabels, dayStats, studyDay } from "@/lib/analytics";
+import { dayStats, studyDay, studyKind, studyKindLabels } from "@/lib/analytics";
 import { lessonSeconds, schedulePlan } from "@/lib/plans";
-import { newSelection, recentSubject, sessionSelection, StudyFields, SubjectOptions, type StudySelection } from "./SessionFields";
-import { TrackScene } from "./TrackScene";
-import { buildTrackData } from "./trackData";
+import { newSelection, PlanFields, sessionSelection, SubjectOptions, todaySubject, type StudySelection } from "./SessionFields";
+import { WeekCard } from "../Stats";
 import {
   Dialog,
   Dot,
@@ -25,12 +24,14 @@ function StopDialog({
   candidate,
   act,
   onClose,
+  onStopped,
 }: {
   session: Session;
   name: string;
   candidate: number;
   act: SessionViewProps["act"];
   onClose: () => void;
+  onStopped: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState(seoulInput(candidate));
@@ -47,7 +48,7 @@ function StopDialog({
     if (!valid || !endedAt || busy) return;
     setBusy(true);
     try {
-      if (await act({ type: "timer.stop", id: session.id, endedAt })) onClose();
+      if (await act({ type: "timer.stop", id: session.id, endedAt })) onStopped();
       else
         setError(
           "종료를 저장하지 못했어요. 연결과 시각을 확인한 뒤 다시 시도해 주세요.",
@@ -114,54 +115,56 @@ function StopDialog({
   );
 }
 
-export function TimerView(props: SessionViewProps) {
-  const active = activeSession(props.state);
-  return <TimerWorkspace key={active?.id ?? "idle"} {...props} />;
-}
+const timerKinds = ["lecture", "review", "side"] as const;
+type TimerKind = typeof timerKinds[number];
 
-function TimerWorkspace({
+export function TimerView({
   state,
   act,
   now,
   onManageSubjects,
-}: SessionViewProps) {
+  onMore,
+}: SessionViewProps & { onMore: () => void }) {
   const active = activeSession(state);
   const today = studyDay(now);
   const stats = dayStats(state, today, now);
-  const defaultSelection = useMemo(() => active
+  const defaultSelection = useMemo(() => active && active.mode !== "side"
     ? sessionSelection(active)
-    : newSelection(state, recentSubject(state), today), [active, state, today]);
-  const [draft, setDraft] = useState<StudySelection | null>(null);
-  const selection = draft ?? defaultSelection;
+    : newSelection(state, active?.subjectId ?? todaySubject(state, today), today), [active, state, today]);
+  // A remote timer switch or new study day takes precedence over a local selection.
+  const activeId = active?.id ?? null;
+  const [draft, setDraft] = useState<{ today: string; activeId: string | null; choice: StudySelection } | null>(null);
+  const selection = draft && draft.today === today && draft.activeId === activeId
+    && state.subjects.some((subject) => subject.id === draft.choice.subjectId) ? draft.choice : defaultSelection;
+  function select(choice: StudySelection, forTimer = activeId) {
+    setDraft({ today, activeId: forTimer, choice });
+  }
   const subject = state.subjects.find((s) => s.id === selection.subjectId);
   const runningSubject = state.subjects.find((s) => s.id === active?.subjectId);
   const currentGoal = useMemo(() => schedulePlan(state, selection.subjectId).find((day) => day.date === today),
     [state, selection.subjectId, today]);
   const totals = currentGoal?.lessons.map((lesson) => ({ ...lesson, seconds: lessonSeconds(state, lesson.id, now) })) ?? [];
-  const sameActivity = !!active && selection.subjectId === active.subjectId && selection.activity === defaultSelection.activity;
-  const runningMain = sameActivity && defaultSelection.mode === "main"
-    && selection.planDayId === defaultSelection.planDayId && selection.lessonId === defaultSelection.lessonId;
-  const runningSide = sameActivity && defaultSelection.mode === "side";
-  const goalSeconds = stats.goalMinutes * 60;
-  const remaining = goalSeconds - stats.seconds;
-  const goalDifference = remaining >= 60
-    ? duration(Math.ceil(remaining / 60) * 60)
-    : remaining > 0 ? Math.ceil(remaining) + "초" : duration(-remaining);
-  const progress = goalSeconds ? stats.seconds / goalSeconds : 0;
-  const track = buildTrackData(stats, state.subjects, now);
+  function isRunning(kind: TimerKind) {
+    return !!active && active.subjectId === selection.subjectId && studyKind(active) === kind
+      && (kind === "side" || ((active.planDayId ?? null) === selection.planDayId && (active.lessonId ?? null) === selection.lessonId));
+  }
   const [stop, setStop] = useState<{ id: string; at: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const elapsed = active?.startedAt
     ? Math.max(0, (now - Date.parse(active.startedAt)) / 1000)
     : 0;
-  const change = async (mode: StudySelection["mode"]) => {
-    if (busy || !subject || (mode === "main" ? runningMain : runningSide)) return;
-    const next = mode === "main" ? { ...selection, mode } : { ...selection, mode, planDayId: null, lessonId: null };
+  const change = async (kind: TimerKind) => {
+    if (busy || !subject || isRunning(kind)) return;
+    const next: StudySelection = kind === "side"
+      ? { subjectId: subject.id, mode: "side", activity: "unspecified", planDayId: null, lessonId: null }
+      : { ...selection, mode: "main", activity: kind };
     setBusy(true);
     try {
       const id = crypto.randomUUID();
-      if (active) await act({ type: "timer.switch", id, ...next, activeId: active.id });
-      else await act({ type: "timer.start", id, ...next });
+      const saved = active
+        ? await act({ type: "timer.switch", id, ...next, activeId: active.id })
+        : await act({ type: "timer.start", id, ...next });
+      if (saved) select(selection, id);
     } finally {
       setBusy(false);
     }
@@ -187,7 +190,7 @@ function TimerWorkspace({
             <label className={styles.subjectPicker}>
               <span>오늘의 과목</span>
               <select aria-label="오늘의 과목" value={subject.id} disabled={busy}
-                onChange={(e) => setDraft(newSelection(state, e.target.value, today))}>
+                onChange={(e) => select(newSelection(state, e.target.value, today))}>
                 <SubjectOptions state={state} />
               </select>
             </label>
@@ -202,7 +205,7 @@ function TimerWorkspace({
             <div className={styles.nowSubject}>
               <Dot color={runningSubject.color} />
               <span className={styles.subjectInfo}>
-                <span>{runningSubject.name} · {activityLabels[active.activity ?? "unspecified"]} · {active.mode === "side" ? "틈공부" : "본공부"}</span>
+                <span>{runningSubject.name} · {studyKindLabels[studyKind(active)]}</span>
                 <small className={styles.subjectToday}>이 과목 오늘 {duration(stats.subjectSeconds[runningSubject.id] ?? 0)}</small>
               </span>
               <button className={styles.stopButton} type="button" disabled={busy}
@@ -212,78 +215,22 @@ function TimerWorkspace({
             </div>
           )}
         </div>
-        <div className={styles.landscape}>
-          <TrackScene
-            color={runningSubject?.color ?? subject?.color ?? "#e3f99e"}
-            running={!!active}
-            progress={progress}
-            goal={goalSeconds > 0}
-            segments={track.timed}
-            untimedShare={track.untimedShare}
-            freeSeconds={stats.seconds}
-          />
-          <div className={styles.trackCaption}>
-            <span className={styles.trackLegend}>오늘의 트랙</span>
-            <strong>
-              {stats.rest
-                ? "휴식일"
-                : goalSeconds
-                  ? Math.floor(progress * 100) + "%"
-                  : "목표 시작 전"}
-            </strong>
-            {track.untimedSeconds > 0 && (
-              <span
-                className={styles.untimedKey}
-                title="시각을 지정하지 않은 기록의 누적 기여"
-              >
-                시각 미지정 {duration(track.untimedSeconds)}
-              </span>
-            )}
-          </div>
-          <div className={styles.trackStats}>
-            <div>
-              <span>오늘 누적</span>
-              <strong>{duration(stats.seconds)}</strong>
-            </div>
-            <div>
-              <span>오늘 목표</span>
-              <strong>
-                {goalSeconds
-                  ? duration(goalSeconds)
-                  : stats.rest
-                    ? "0시간"
-                    : "—"}
-              </strong>
-            </div>
-            <div>
-              <span>
-                {stats.rest
-                  ? "남은 목표"
-                  : goalSeconds && progress >= 1
-                    ? "목표 초과"
-                    : "남은 목표"}
-              </span>
-              <strong>
-                {stats.rest
-                  ? "—"
-                  : goalSeconds
-                    ? goalDifference
-                    : "—"}
-              </strong>
-            </div>
-          </div>
-        </div>
+        <WeekCard state={state} now={now} onMore={onMore} />
       </div>
       {subject ? (
         <div className={styles.subjectsPanel}>
-          <StudyFields state={state} selection={selection} onChange={setDraft} chooseMode={false} />
-          <div className={styles.startActions}>
-            <button type="button" className={styles.primary} onClick={() => void change("main")} disabled={busy || runningMain}>
-              {active ? runningMain ? "본공부 중" : "본공부로 전환" : "본공부 시작"}
-            </button>
-            <button type="button" className={styles.secondary} onClick={() => void change("side")} disabled={busy || runningSide}>
-              {active ? runningSide ? "틈공부 중" : "틈공부로 전환" : "틈공부 시작"}
-            </button>
+          <div className={styles.timerControls}>
+            <div className={styles.startActions} role="group" aria-label="타이머 학습 유형">
+              {timerKinds.map((kind) => {
+                const running = isRunning(kind);
+                return <button key={kind} type="button" aria-pressed={running} disabled={busy || running}
+                  title={studyKindLabels[kind] + (active ? "로 전환" : " 시작")}
+                  onClick={() => void change(kind)}>{studyKindLabels[kind]}</button>;
+              })}
+            </div>
+            <div className={styles.studyFields}>
+              <PlanFields state={state} selection={selection} onChange={select} />
+            </div>
             {onManageSubjects && <button type="button" className={styles.textButton} onClick={onManageSubjects}>과목 관리</button>}
           </div>
           <div className={styles.dailyLessons}>
@@ -295,7 +242,7 @@ function TimerWorkspace({
               <ul>
                 {totals.map((lesson) => (
                   <li key={lesson.id}>
-                    <button type="button" onClick={() => setDraft({ ...selection, planDayId: currentGoal!.id, lessonId: lesson.id })}
+                    <button type="button" onClick={() => select({ ...selection, planDayId: currentGoal!.id, lessonId: lesson.id })}
                       aria-pressed={selection.lessonId === lesson.id}>
                       <span className={styles.lessonMark} aria-label={lesson.seconds >= 1 ? "학습함" : "미학습"}>{lesson.seconds >= 1 ? "✓" : "○"}</span>
                       <span>{lesson.title}</span><small>{duration(lesson.seconds)}</small>
@@ -321,6 +268,7 @@ function TimerWorkspace({
           candidate={stop.at}
           act={act}
           onClose={() => setStop(null)}
+          onStopped={() => { select(selection, null); setStop(null); }}
         />
       )}
     </section>

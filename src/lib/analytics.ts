@@ -5,6 +5,11 @@ export { GOAL_START, dayRange, dayStartMs, shiftDay, studyDay, periodBounds } fr
 export type { Instant, Period } from "./dates";
 
 export const activityLabels: Record<StudyActivity, string> = { lecture: "강의", review: "복습", unspecified: "미분류" };
+export type StudyKind = StudyActivity | "side";
+export const studyKindLabels = { ...activityLabels, side: "틈공부" };
+export function studyKind(session: Session): StudyKind {
+  return session.mode === "side" ? "side" : session.activity ?? "unspecified";
+}
 
 export interface DayStats {
   day: string;
@@ -13,6 +18,7 @@ export interface DayStats {
   rest: Rest | undefined;
   subjectSeconds: Record<string, number>;
   subjectActivities: Record<string, Record<StudyActivity, number>>;
+  studyKindSeconds: Record<StudyKind, number>;
   sessions: Session[];
 }
 
@@ -42,6 +48,7 @@ function addSegment(day: DayStats, session: Session, seconds: number) {
   day.subjectSeconds[session.subjectId] = (day.subjectSeconds[session.subjectId] ?? 0) + seconds;
   const activities = day.subjectActivities[session.subjectId] ??= { lecture: 0, review: 0, unspecified: 0 };
   activities[session.activity ?? "unspecified"] += seconds;
+  day.studyKindSeconds[studyKind(session)] += seconds;
 }
 
 function forSessionDays(session: Session, from: number, until: number, now: number, visit: (dateMs: number, seconds: number) => void) {
@@ -64,7 +71,11 @@ function forSessionDays(session: Session, from: number, until: number, now: numb
 function collectDays(state: StudyState, startDay: string, endDay: string, now: Instant): DayStats[] {
   const days = dayRange(startDay, endDay).map((day): DayStats => {
     const rest = restForDay(state, day);
-    return { day, rest, seconds: 0, goalMinutes: rest ? 0 : scheduledMinutes(state, day), subjectSeconds: dictionary(), subjectActivities: Object.create(null), sessions: [] };
+    return {
+      day, rest, seconds: 0, goalMinutes: rest ? 0 : scheduledMinutes(state, day),
+      subjectSeconds: dictionary(), subjectActivities: Object.create(null),
+      studyKindSeconds: { lecture: 0, review: 0, side: 0, unspecified: 0 }, sessions: [],
+    };
   });
   if (days.length === 0) return days;
   const firstMs = dayStartMs(startDay);

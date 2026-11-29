@@ -1,9 +1,7 @@
-.goals { max-width: 960px; }
-.goals select { max-width: 100%; }
-.empty, .editor { display: grid; justify-items: start; gap: 18px; padding-block: 18px; }
-.empty p, .lesson p, .pool p { margin: 0; color: var(--muted); font-size: .88rem; }
-.editor { align-items: start; }
-.editDay, .lesson, .pool { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.goals { min-width: 0; }
+.toolbar { flex-wrap: wrap; gap: 10px; }
+.editor { display: grid; align-items: start; justify-items: start; gap: 18px; padding-block: 18px; }
+.editDay { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
 .editDay legend { padding-inline: 6px; font-weight: 700; color: var(--lime); }
 .inputRow { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .inputRow label {
@@ -18,48 +16,59 @@
 .inputRow input { width: 100%; min-width: 0; }
 .planFields { display: flex; flex-wrap: wrap; align-items: start; gap: 12px 20px; }
 .planFields label { display: grid; gap: 6px; color: var(--muted); font-size: .85rem; }
-.planFields input { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--rail); color: var(--text); }
+.planFields input, .inputRow input { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--rail); color: var(--text); }
 .planFields input[type="number"] { width: 7em; }
 .hint { margin: 0; color: var(--muted); font-size: .88rem; }
-.planBar, .dayHeading, .lessonTitle, .recordLine, .monthNav { display: flex; align-items: center; gap: 10px; }
-.planBar, .dayHeading { justify-content: space-between; flex-wrap: wrap; }
-.planBar { color: var(--muted); font-size: .9rem; }
-.calendar { margin: 16px 0 24px; }
-.monthNav { justify-content: center; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
-.grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 4px; }
-.weekday { text-align: center; color: var(--muted); font-size: .79rem; }
-.cell { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; border: 1px solid var(--line); background: var(--rail); color: var(--text); padding: 7px; min-height: 58px; border-radius: 6px; }
-.cell:disabled { opacity: 1; cursor: default; color: var(--muted); }
-.cell[data-outside=true] { opacity: .42; }
-.cell[data-today=true] span { text-decoration: underline; text-underline-offset: 3px; }
-.cell[aria-pressed=true], .lesson[data-over=true], .pool[data-over=true] { border-color: var(--lime); background: #293825; }
-.cell strong { color: var(--lime); font-size: .78rem; }
-.cell small, .dayHeading small, .lessonTitle small, .record small { color: var(--muted); font-size: .77rem; }
-.dayHeading h3 { margin: 0; }
-.dayHeading h3 small { margin-left: 5px; font-weight: 400; }
-.lessons { display: grid; gap: 10px; margin-top: 12px; }
-.lesson { background: var(--rail); }
-.lessonTitle { margin-bottom: 10px; }
-.lessonTitle h4 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.lessonTitle h4 small { display: block; font-weight: 400; }
-.lessonTitle > strong { margin-left: auto; white-space: nowrap; font-size: .9rem; }
-.check { flex-shrink: 0; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--faint); border-radius: 5px; }
-.lesson[data-done=true] .check { background: var(--lime); border-color: var(--lime); color: var(--bg); }
-.pool { margin-top: 20px; border-style: dashed; }
-.pool h3 { margin: 0 0 10px; }
-.goals ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.record { padding: 9px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.record[draggable=true] { cursor: grab; }
-.recordLine { font-size: .9rem; }
-.recordLine > svg { flex-shrink: 0; color: var(--faint); }
-.recordLine > div { min-width: 0; }
-.recordLine > button { margin-left: auto; flex-shrink: 0; }
-.recordLine small, .memo { display: block; }
-.memo { margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
-.record label { margin-top: 7px; }
+.calendar { margin: 12px 0 18px; }
+.monthNav { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.weekday { padding-bottom: 3px; text-align: center; color: var(--muted); font-size: .79rem; }
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 5px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+}
+.cell:hover { border-color: var(--muted); }
+.cell[data-outside=true] { opacity: .55; }
+.cell[aria-pressed=true] { border-color: var(--lime); }
+.dateNumber { padding-inline: 3px; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.cell[data-today=true] .dateNumber { color: var(--lime); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.event {
+  align-self: stretch;
+  min-width: 0;
+  border-left: 3px solid var(--subject-color);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--subject-color) 11%, var(--rail));
+  padding: 3px 5px;
+  color: var(--text);
+  font-size: .78rem;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.cell small { padding-inline: 3px; color: var(--muted); font-size: .74rem; }
+.detail { border-top: 1px solid var(--line); padding-top: 14px; }
+.detail > h3 { margin: 0 0 10px; }
+.dayPlan + .dayPlan { margin-top: 12px; }
+.dayHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.dayHeading h4 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text); font-size: .95rem; overflow-wrap: anywhere; }
+.subjectDot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.lessons { margin: 2px 0 0; padding: 0; list-style: none; }
+.lessons li { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: .88rem; overflow-wrap: anywhere; }
+.lessons li:last-child { border-bottom: 0; }
+.lessons li > span { flex: none; min-width: 3em; color: var(--muted); font-size: .79rem; font-variant-numeric: tabular-nums; }
+.subjectChoices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 8px; }
 @media (max-width: 560px) {
-  .cell { min-height: 46px; padding: 4px 2px; font-size: .77rem; }
+  .cell { min-height: 44px; padding: 3px 1px; }
   .grid { gap: 2px; }
-  .cell strong, .cell small { font-size: .7rem; }
-  .dayHeading select { max-width: 100%; }
+  .event { border-left-width: 2px; padding: 2px; font-size: .70rem; }
 }
