@@ -91,7 +91,7 @@ export function StudyFields({
           </label>
           <label className={styles.field}>
             학습 차시
-            <select disabled={!selectedDay} value={selection.lessonId ?? ""} onChange={(e) => onChange({ ...selection, lessonId: e.target.value || null })}>
+            <select disabled={!selectedDay?.lessons.length} value={selection.lessonId ?? ""} onChange={(e) => onChange({ ...selection, lessonId: e.target.value || null })}>
               <option value="">차시 없이 공부</option>
               {selectedDay?.lessons.map((lesson) => <option value={lesson.id} key={lesson.id}>{lesson.title}</option>)}
             </select>

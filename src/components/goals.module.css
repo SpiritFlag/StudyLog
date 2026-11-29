@@ -5,9 +5,22 @@
 .editor { align-items: start; }
 .editDay, .lesson, .pool { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
 .editDay legend { padding-inline: 6px; font-weight: 700; color: var(--lime); }
-.inputRow { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
-.inputRow label { flex: 1; min-width: 0; }
-.dateInput input { min-width: 175px; }
+.inputRow { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.inputRow label {
+  display: grid;
+  grid-template-columns: minmax(3em, max-content) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.inputRow input { width: 100%; min-width: 0; }
+.planFields { display: flex; flex-wrap: wrap; align-items: start; gap: 12px 20px; }
+.planFields label { display: grid; gap: 6px; color: var(--muted); font-size: .85rem; }
+.planFields input { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--rail); color: var(--text); }
+.planFields input[type="number"] { width: 7em; }
+.hint { margin: 0; color: var(--muted); font-size: .88rem; }
 .planBar, .dayHeading, .lessonTitle, .recordLine, .monthNav { display: flex; align-items: center; gap: 10px; }
 .planBar, .dayHeading { justify-content: space-between; flex-wrap: wrap; }
 .planBar { color: var(--muted); font-size: .9rem; }
@@ -48,5 +61,5 @@
   .cell { min-height: 46px; padding: 4px 2px; font-size: .77rem; }
   .grid { gap: 2px; }
   .cell strong, .cell small { font-size: .7rem; }
-  .dayHeading select { width: 100%; }
+  .dayHeading select { max-width: 100%; }
 }

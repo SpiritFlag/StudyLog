@@ -124,6 +124,34 @@ function planned() {
   } }, now);
 }
 
+test("empty plan days stay scheduled and can gain lessons after day-only study", () => {
+  const days = Array.from({ length: 14 }, (_, i) => ({ id: `day-${i + 1}`, lessons: [] }));
+  const plan = { subjectId: "accounting", startDay: "2026-11-30", days };
+  let state = applyAction(fixture(), { type: "plan.save", plan }, now);
+  assert.deepEqual(state.plans[0], plan);
+  state = save(state, { id: "first-study", planDayId: "day-1", day: plan.startDay, minutes: 20 });
+  state = applyAction(state, { type: "rest.save", rest: {
+    id: "break", startDay: "2026-12-01", endDay: "2026-12-02", reason: "휴식",
+  } }, now);
+  const schedule = schedulePlan(state, plan.subjectId);
+  assert.equal(schedule.length, 14);
+  assert.equal(schedule[0].date, plan.startDay);
+  assert.equal(schedule[1].date, "2026-12-03");
+  assert.equal(schedule[13].date, "2026-12-15");
+  assert.throws(() => applyAction(state, { type: "plan.save", plan: { ...plan, days: days.slice(1) } }, now), StudyError);
+
+  const lesson = { id: "chapter-1", title: "1장" };
+  state = applyAction(state, { type: "plan.save", plan: { ...plan, days: [
+    { ...days[0], lessons: [lesson] }, ...days.slice(1),
+  ] } }, now);
+  assert.deepEqual(state.plans[0].days[0], { id: "day-1", lessons: [lesson], fixedDate: plan.startDay });
+  assert.deepEqual(state.plans[0].days.slice(1), days.slice(1));
+  assert.equal(state.sessions[0].planDayId, "day-1");
+  assert.equal(state.sessions[0].lessonId, null);
+  state = applyAction(state, { type: "session.assign", id: "first-study", lessonId: lesson.id }, now);
+  assert.equal(lessonSeconds(state, lesson.id), 20 * 60);
+});
+
 test("a started plan day stays on its scheduled date while overlapping rest ranges can grow or shrink", () => {
   let state = planned();
   const dates = () => schedulePlan(state, "accounting").map((day) => day.date);

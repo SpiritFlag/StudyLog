@@ -289,7 +289,7 @@ function TimerWorkspace({
           <div className={styles.dailyLessons}>
             <div className={styles.panelTitle}>
               <h2>{subject.name} · 오늘의 차시 목표</h2>
-              {currentGoal && <span>{currentGoal.number}일차 · {totals.filter((lesson) => lesson.seconds >= 1).length}/{totals.length}차시</span>}
+              {currentGoal && <span>{currentGoal.number}일차{totals.length > 0 && ` · ${totals.filter((lesson) => lesson.seconds >= 1).length}/${totals.length}차시`}</span>}
             </div>
             {totals.length ? (
               <ul>
@@ -303,7 +303,7 @@ function TimerWorkspace({
                   </li>
                 ))}
               </ul>
-            ) : <p className={styles.muted}>오늘 예정된 차시가 없어요.</p>}
+            ) : <p className={styles.muted}>{currentGoal ? "오늘 계획에 아직 등록한 차시가 없어요." : "오늘 예정된 차시가 없어요."}</p>}
           </div>
         </div>
       ) : (
