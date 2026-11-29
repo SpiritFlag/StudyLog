@@ -19,7 +19,7 @@ Next.js App Router, React, TypeScript, Tailwind CSS와 CSS Modules를 사용한�
 - Clerk 키를 제공한 환경에서는 로그인 후 서버가 확인한 사용자 ID로만 데이터를 읽고 쓴다. 프로덕션이나 Vercel 환경은 로컬 모드를 사용할 수 없다.
 - GitHub 저장소 `SpiritFlag/StudyLog`의 기본 브랜치는 `develop`이다. Vercel 프로젝트 `spiritflag-universe/study-log`는 GitHub의 `main`을 Production으로, `develop`을 Preview로 배포한다. 상용 배포는 사용자 승인이 필요하다.
 - Neon의 `develop` 브랜치는 GitHub `develop`의 Preview 전용 데이터베이스다. StudyLog 인증에는 기존 공용 Clerk 앱을 사용한다.
-- 예정 도메인은 개발용 `dev-studylog.spiritflag.work`와 운영용 `studylog.spiritflag.work`다.
+- 개발 도메인 `dev.studylog.spiritflag.work`는 Vercel의 `develop` 브랜치에 연결한다. 공용 Clerk의 라이브 키로 로그인할 때는 같은 루트 도메인의 이 주소를 사용한다. 운영 도메인은 `studylog.spiritflag.work`로 계획하고 있다.
 
 ## 기록과 동시성
 
