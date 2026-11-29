@@ -1,0 +1,32 @@
+.heatDay[aria-pressed="true"],
+.heatDay:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.groupHeading, .subjectControls, .journalTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.groupHeading h2 { margin: 0; font-size: 20px; }
+.historyPage { display: grid; gap: 16px; min-width: 0; }
+.historyPage > nav { justify-self: start; }
+.subjectControls { margin: 18px 0; }
+.subjectControls label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.subjectControls select, .groupHeading select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+.journalDay { padding: 12px 0; }
+.journalDay + .journalDay { border-top: 1px solid var(--line); }
+.journalTitle { justify-content: flex-start; }
+.journalTitle h3 { margin: 0; font-size: 15px; }
+.journalTitle span { font-size: 12px; color: var(--muted); }

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { NotebookPen } from "lucide-react";
-import type { Session, StudyState } from "@/lib/study";
-import { dayStats, shiftDay, studyDay } from "@/lib/analytics";
+import type { Session, StudyMode, StudyState } from "@/lib/study";
+import { activityLabels, dayStats, periodBounds, recordOrder, shiftDay, studyDay, subjectHistory } from "@/lib/analytics";
+import { Heatmap } from "../Stats";
+import layout from "../analysis.module.css";
 import {
   clockLabel,
   dayLabel,
@@ -15,6 +17,7 @@ import {
   seoulInput,
   type SessionViewProps,
 } from "./ui";
+import { newSelection, recentSubject, sessionSelection, StudyFields, SubjectOptions } from "./SessionFields";
 import styles from "./session.module.css";
 
 type HistoryProps = SessionViewProps & {
@@ -43,7 +46,7 @@ function fullSeconds(session: Session) {
     : (session.minutes || 0) * 60;
 }
 function when(session: Session) {
-  if (!session.startedAt || !session.endedAt) return "총시간으로 입력";
+  if (!session.startedAt || !session.endedAt) return "시각 미지정 · 총시간으로 입력";
   const first = seoulInput(session.startedAt),
     last = seoulInput(session.endedAt);
   if (first.slice(0, 10) === last.slice(0, 10))
@@ -72,8 +75,8 @@ function RecordEditor({
   const [mode, setMode] = useState<"duration" | "timed">(
     item?.startedAt ? "timed" : "duration",
   );
-  const [subjectId, setSubject] = useState(
-    item?.subjectId || state.subjects[0]?.id || "",
+  const [selection, setSelection] = useState(() =>
+    item ? sessionSelection(item) : newSelection(state, recentSubject(state)),
   );
   const [selectedDay, setDay] = useState(
     item?.day || (item?.startedAt ? studyDay(item.startedAt) : day),
@@ -127,7 +130,7 @@ function RecordEditor({
     if (!id.current) id.current = crypto.randomUUID();
     const session: Session = {
       id: id.current,
-      subjectId,
+      ...selection,
       startedAt: mode === "timed" ? startedAt : null,
       endedAt: mode === "timed" ? endedAt : null,
       day: mode === "duration" ? selectedDay : null,
@@ -178,24 +181,12 @@ function RecordEditor({
         >
           <label className={styles.field}>
             과목
-            <select
-              required
-              value={subjectId}
-              onChange={(e) => setSubject(e.target.value)}
-            >
-              {state.categories.map((c) => (
-                <optgroup label={c.name} key={c.id}>
-                  {state.subjects
-                    .filter((s) => s.categoryId === c.id)
-                    .map((s) => (
-                      <option value={s.id} key={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
+            <select required value={selection.subjectId}
+              onChange={(e) => setSelection({ ...selection, subjectId: e.target.value, planDayId: null, lessonId: null })}>
+              <SubjectOptions state={state} />
             </select>
           </label>
+          <StudyFields state={state} selection={selection} onChange={setSelection} />
           <div className={styles.segment} aria-label="기록 방식">
             <button
               type="button"
@@ -372,6 +363,79 @@ function MemoDialog({
   );
 }
 
+function RecordList({ state, sessions, day, onOpen }: {
+  state: StudyState;
+  sessions: Session[];
+  day: string;
+  onOpen: (modal: NonNullable<Modal>) => void;
+}) {
+  return (
+    <ul className={styles.historyList}>
+      {sessions.map((item) => {
+        const subject = state.subjects.find((s) => s.id === item.subjectId);
+        const category = state.categories.find(
+          (c) => c.id === subject?.categoryId,
+        );
+        const plan = state.plans.find((p) => p.subjectId === item.subjectId);
+        const planDayIndex = plan?.days.findIndex((d) => d.id === item.planDayId) ?? -1;
+        const planDay = plan?.days[planDayIndex];
+        const lesson = planDay?.lessons.find((l) => l.id === item.lessonId);
+        const seconds = fullSeconds(item);
+        const daySeconds =
+          item.startedAt && item.endedAt
+            ? (Math.min(
+                Date.parse(item.endedAt),
+                dayStart(day) + 86400_000,
+              ) -
+                Math.max(Date.parse(item.startedAt), dayStart(day))) /
+              1000
+            : seconds;
+        return (
+          <li className={styles.historyItem} key={item.id}>
+            <div className={styles.historyFirst}>
+              <Dot color={subject?.color || "#adbaaf"} />
+              <strong>{subject?.name || "과목"}</strong>
+              <time className={styles.historyDuration}>
+                {duration(seconds)}
+              </time>
+            </div>
+            <div className={styles.rowDetails}>
+              {category?.name && <span>{category.name} · </span>}
+              {activityLabels[item.activity ?? "unspecified"]} · {item.mode === "side" ? "틈공부" : "본공부"}
+              {planDay && <span> · 계획 {planDayIndex + 1}일차{lesson ? " / " + lesson.title : ""}</span>}
+              {" · "}{when(item)}
+              {daySeconds < seconds && (
+                <span> · 이 학습일 {duration(daySeconds)}</span>
+              )}
+            </div>
+            {item.memo && <p className={styles.memo}>{item.memo}</p>}
+            <div className={styles.rowActions}>
+              <button
+                type="button"
+                onClick={() => onOpen({ kind: "memo", original: item })}
+              >
+                {item.memo ? "메모 편집" : "메모 쓰기"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpen({ kind: "edit", original: item })}
+              >
+                수정
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpen({ kind: "remove", original: item })}
+              >
+                삭제
+              </button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function HistoryView({
   state,
   act,
@@ -383,8 +447,19 @@ export function HistoryView({
 }: HistoryProps) {
   const today = studyDay(now),
     dateId = useId();
-  const [dayOverride, setDay] = useState(initialDay || "");
+  const [dayOverride, setDayOverride] = useState(initialDay || "");
   const day = compact ? today : dayOverride || today;
+  const [view, setView] = useState<"date" | "subject">("date");
+  const [heatEndOverride, setHeatEnd] = useState(initialDay && initialDay < shiftDay(periodBounds(today, "week").startDay, -84) ? initialDay : "");
+  const heatEnd = heatEndOverride || today;
+  function setDay(value: string) {
+    const next = value || today;
+    setDayOverride(value);
+    if (next > heatEnd || next < shiftDay(periodBounds(heatEnd, "week").startDay, -84)) {
+      const weekEnd = periodBounds(next, "week").endDay;
+      setHeatEnd(weekEnd < today ? weekEnd : "");
+    }
+  }
   const [modal, setModal] = useState<Modal>(null);
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -398,7 +473,7 @@ export function HistoryView({
   const stats = dayStats(state, day, now);
   const sessions = stats.sessions
     .filter((s) => (s.startedAt && s.endedAt) || s.day)
-    .sort((a, b) => (b.startedAt || "").localeCompare(a.startedAt || ""));
+    .sort(recordOrder);
   const currentItem = modal && "original" in modal ? modal.original : undefined;
   const latestItem =
     currentItem && state.sessions.find((s) => s.id === currentItem.id);
@@ -432,137 +507,88 @@ export function HistoryView({
       setDeleting(false);
     }
   };
-  return (
+  const dateView = compact || view === "date";
+  const panel = (
     <section
       className={styles.historyPanel}
       aria-label={compact ? "오늘의 공부내역" : "공부 기록"}
     >
-      <div className={styles.panelTitle}>
-        <h2>
-          {compact ? "오늘의 공부내역" : "날짜별 공부내역"}{" "}
-          <span className={styles.count}>{sessions.length}</span>
-        </h2>
-        {!compact && (
-          <button
-            className={styles.textButton}
-            type="button"
-            onClick={() => setModal({ kind: "new", day })}
-          >
-            ＋ 기록 추가
-          </button>
-        )}
-      </div>
-      {!compact && (
-        <div className={styles.historyNav}>
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={() => setDay(shiftDay(day, -1))}
-            aria-label="이전 학습일"
-          >
-            ‹
-          </button>
-          <label htmlFor={dateId} className={styles.dateLabel}>
-            <span>{dayLabel(day)}</span>
-            <input
-              aria-label="학습일 선택"
-              id={dateId}
-              type="date"
-              value={day}
-              max={today}
-              onChange={(e) => {
-                if (e.target.value) setDay(e.target.value);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={() => setDay(shiftDay(day, 1))}
-            disabled={day >= today}
-            aria-label="다음 학습일"
-          >
-            ›
-          </button>
-          {day !== today && (
-            <button
-              type="button"
-              className={styles.textButton}
-              onClick={() => setDay("")}
-            >
-              오늘
-            </button>
+      {dateView ? (
+        <>
+          <div className={styles.panelTitle}>
+            <h2>
+              {compact ? "오늘의 공부내역" : "날짜별 공부내역"}{" "}
+              <span className={styles.count}>{sessions.length}</span>
+            </h2>
+            {!compact && (
+              <button
+                className={styles.textButton}
+                type="button"
+                onClick={() => setModal({ kind: "new", day })}
+              >
+                ＋ 기록 추가
+              </button>
+            )}
+          </div>
+          {!compact && (
+            <div className={styles.historyNav}>
+              <button
+                type="button"
+                className={styles.iconButton}
+                onClick={() => setDay(shiftDay(day, -1))}
+                aria-label="이전 학습일"
+              >
+                ‹
+              </button>
+              <label htmlFor={dateId} className={styles.dateLabel}>
+                <span>{dayLabel(day)}</span>
+                <input
+                  aria-label="학습일 선택"
+                  id={dateId}
+                  type="date"
+                  value={day}
+                  max={today}
+                  onChange={(e) => {
+                    if (e.target.value) setDay(e.target.value);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className={styles.iconButton}
+                onClick={() => setDay(shiftDay(day, 1))}
+                disabled={day >= today}
+                aria-label="다음 학습일"
+              >
+                ›
+              </button>
+              {day !== today && (
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  onClick={() => setDay("")}
+                >
+                  오늘
+                </button>
+              )}
+            </div>
           )}
-        </div>
-      )}
-      {sessions.length ? (
-        <ul className={styles.historyList}>
-          {sessions.map((item) => {
-            const subject = state.subjects.find((s) => s.id === item.subjectId);
-            const category = state.categories.find(
-              (c) => c.id === subject?.categoryId,
-            );
-            const seconds = fullSeconds(item);
-            const daySeconds =
-              item.startedAt && item.endedAt
-                ? (Math.min(
-                    Date.parse(item.endedAt),
-                    dayStart(day) + 86400_000,
-                  ) -
-                    Math.max(Date.parse(item.startedAt), dayStart(day))) /
-                  1000
-                : seconds;
-            return (
-              <li className={styles.historyItem} key={item.id}>
-                <div className={styles.historyFirst}>
-                  <Dot color={subject?.color || "#adbaaf"} />
-                  <strong>{subject?.name || "과목"}</strong>
-                  <time className={styles.historyDuration}>
-                    {duration(seconds)}
-                  </time>
-                </div>
-                <div className={styles.rowDetails}>
-                  {category?.name && <span>{category.name} · </span>}
-                  {when(item)}
-                  {daySeconds < seconds && (
-                    <span> · 이 학습일 {duration(daySeconds)}</span>
-                  )}
-                </div>
-                {item.memo && <p className={styles.memo}>{item.memo}</p>}
-                <div className={styles.rowActions}>
-                  <button
-                    type="button"
-                    onClick={() => setModal({ kind: "memo", original: item })}
-                  >
-                    {item.memo ? "메모 편집" : "메모 쓰기"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModal({ kind: "edit", original: item })}
-                  >
-                    수정
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModal({ kind: "remove", original: item })}
-                  >
-                    삭제
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+          {sessions.length ? (
+            <RecordList sessions={sessions} state={state} day={day} onOpen={setModal} />
+          ) : (
+            <div className={styles.historyEmpty}>
+              <span aria-hidden="true" className={styles.emptyGlyph}>
+                <NotebookPen size={17} strokeWidth={1.5} />
+              </span>
+              <strong>
+                {compact ? "아직 마친 공부가 없어요." : "이날 마친 공부가 없어요."}
+              </strong>
+              <p>종료한 공부와 직접 추가한 기록이 여기에 모여요.</p>
+            </div>
+          )}
+        </>
       ) : (
-        <div className={styles.historyEmpty}>
-          <span aria-hidden="true" className={styles.emptyGlyph}>
-            <NotebookPen size={17} strokeWidth={1.5} />
-          </span>
-          <strong>
-            {compact ? "아직 마친 공부가 없어요." : "이날 마친 공부가 없어요."}
-          </strong>
-          <p>종료한 공부와 직접 추가한 기록이 여기에 모여요.</p>
-        </div>
+        <SubjectJournal state={state} onOpen={setModal} />
       )}
       {modal?.kind === "new" && (
         <RecordEditor
@@ -644,5 +670,50 @@ export function HistoryView({
         </Dialog>
       )}
     </section>
+  );
+  if (compact) return panel;
+  return (
+    <div className={layout.historyPage}>
+      <nav className="segment" aria-label="공부 기록 분류">
+        <button type="button" aria-pressed={dateView} onClick={() => setView("date")}>날짜별 공부내역</button>
+        <button type="button" aria-pressed={!dateView} onClick={() => setView("subject")}>과목별 공부내역</button>
+      </nav>
+      {dateView && <Heatmap state={state} now={now} end={heatEnd} selectedDay={day} onDay={setDay} />}
+      {panel}
+    </div>
+  );
+}
+
+function SubjectJournal({ state, onOpen }: { state: StudyState; onOpen: (modal: NonNullable<Modal>) => void }) {
+  const [selection, setSelection] = useState("");
+  const [mode, setMode] = useState<StudyMode>("main");
+  const subjectId = state.subjects.find((s) => s.id === selection)?.id ?? state.subjects[0]?.id ?? "";
+  const rows = useMemo(() => subjectHistory(state.sessions, subjectId, mode), [state.sessions, subjectId, mode]);
+  return (
+    <>
+      <div className={styles.panelTitle}><h2>과목별 공부내역</h2></div>
+      <div className={layout.subjectControls}>
+        <label>과목
+          <select aria-label="기록을 볼 과목" value={subjectId} disabled={!state.subjects.length} onChange={(e) => setSelection(e.target.value)}>
+            {!state.subjects.length && <option value="">등록된 과목 없음</option>}
+            {state.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <div className="segment" role="group" aria-label="학습일차 포함 여부">
+          <button type="button" aria-pressed={mode === "main"} onClick={() => setMode("main")}>본공부</button>
+          <button type="button" aria-pressed={mode === "side"} onClick={() => setMode("side")}>틈공부</button>
+        </div>
+      </div>
+      {rows.length === 0 && <p className="empty-note">{mode === "main" ? "이 과목의 본공부 기록이 없어요." : "이 과목의 틈공부 기록이 없어요."}</p>}
+      {rows.map((row) => (
+        <section className={layout.journalDay} key={row.day}>
+          <div className={layout.journalTitle}>
+            <h3>{row.number ? row.number + "일차" : "틈공부"}</h3>
+            <span>{row.day} · {duration(row.seconds)}</span>
+          </div>
+          <RecordList sessions={row.sessions} state={state} day={row.day} onOpen={onOpen} />
+        </section>
+      ))}
+    </>
   );
 }

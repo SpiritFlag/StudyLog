@@ -278,69 +278,98 @@
 .emptyStart .primary {
   white-space: nowrap;
 }
-.categoryGroups {
-  margin-top: 8px;
+.subjectPicker {
+  display: block;
+  margin-top: 16px;
+  color: var(--s-muted);
+  font-size: 12px;
 }
-.group + .group {
-  border-top: 1px solid var(--s-border);
-}
-.group summary {
-  list-style: none;
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  cursor: pointer;
-  padding: 12px 0;
-  font-size: 13px;
-  font-weight: 620;
-  color: #c2d0c7;
-}
-.group summary::-webkit-details-marker {
-  display: none;
-}
-.chevron {
-  display: inline-block;
-  font-size: 17px;
-  color: #92a29b;
-  line-height: 12px;
-}
-.group[open] .chevron {
-  transform: rotate(90deg);
-}
-.count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #2b3934;
-  border-radius: 12px;
-  padding: 1px 6px;
-  line-height: 16px;
-  font-size: 10px;
-  font-weight: 650;
-  color: #bfccba;
-}
-.subjectGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr));
-  gap: 7px;
-  padding-bottom: 10px;
-}
-.subjectTile {
-  display: flex;
-  align-items: center;
-  column-gap: 8px;
-  text-align: left;
-  border: 1px solid #31423a;
-  border-radius: 9px;
-  background: #192824;
-  padding: 10px 12px;
-  min-height: 40px;
+.subjectPicker select {
+  display: block;
+  color-scheme: dark;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0;
   color: var(--s-text);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #405348;
+  font: inherit;
+  font-size: clamp(20px, 7cqw, 30px);
+  font-weight: 650;
   cursor: pointer;
 }
-.subjectTile:hover {
-  background: #213327;
-  border-color: #678451;
+.subjectPicker option,
+.subjectPicker optgroup {
+  background: #182622;
+  color: var(--s-text);
+  font-size: 15px;
+}
+.studyFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 10px;
+  color-scheme: dark;
+}
+.studyFields .field {
+  margin-top: 0;
+  min-width: 0;
+}
+.dialog .studyFields {
+  margin-top: 13px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.startActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.startActions .textButton {
+  margin-left: auto;
+}
+.dailyLessons {
+  border-top: 1px solid var(--s-border);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.dailyLessons .panelTitle {
+  flex-wrap: wrap;
+}
+.dailyLessons .panelTitle span,
+.dailyLessons button small {
+  font-size: 12px;
+  color: var(--s-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dailyLessons ul {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 5px;
+}
+.dailyLessons li button {
+  padding: 8px 10px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  text-align: start;
+  background: #192824;
+  color: var(--s-text);
+  border: 1px solid var(--s-border);
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dailyLessons li button[aria-pressed="true"] {
+  border-color: #7d995e;
+}
+.lessonMark {
+  color: var(--s-lime);
 }
 .subjectInfo {
   display: flex;
@@ -354,11 +383,6 @@
   font-weight: 480;
   font-variant-numeric: tabular-nums;
 }
-.subjectTile strong {
-  font-weight: 550;
-  font-size: 13px;
-  word-break: break-word;
-}
 .dot {
   display: inline-block;
   flex-shrink: 0;
@@ -366,15 +390,6 @@
   height: 8px;
   border-radius: 50%;
   box-shadow: 0 0 0 1px #fff2 inset;
-}
-.subjectAction {
-  display: flex;
-  align-items: center;
-  column-gap: 4px;
-  margin-left: auto;
-  font-size: 11px;
-  color: #b7c6a6;
-  white-space: nowrap;
 }
 .historyPanel {
   min-width: 0;
@@ -621,7 +636,7 @@
 }
 .timerSection button:focus-visible,
 .historyPanel button:focus-visible,
-.group summary:focus-visible,
+.timerSection select:focus-visible,
 .dialog :is(button, input, textarea, select):focus-visible,
 .dateLabel input:focus-visible {
   outline: 2px solid var(--s-lime);
@@ -686,9 +701,6 @@
   .trackCaption {
     top: 8px;
     left: 10px;
-  }
-  .subjectGrid {
-    grid-template-columns: 1fr;
   }
   .emptyStart {
     flex-wrap: wrap;

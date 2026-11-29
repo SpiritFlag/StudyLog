@@ -1,10 +1,24 @@
 import { GOAL_START, isDay, studyDay } from "./dates";
+import { schedulePlan } from "./plans";
 
 export { GOAL_START } from "./dates";
 
-export interface Category { id: string; name: string }
+export const DEFAULT_GROUP_ID = "independent-degree";
+export interface StudyGroup { id: string; name: string }
+export interface Category { id: string; name: string; groupId?: string }
 export interface Subject { id: string; categoryId: string; name: string; color: string }
-export interface Session {
+export type StudyMode = "main" | "side";
+export type StudyActivity = "lecture" | "review" | "unspecified";
+export interface SessionDetails {
+  mode?: StudyMode;
+  activity?: StudyActivity;
+  planDayId?: string | null;
+  lessonId?: string | null;
+}
+export interface Lesson { id: string; title: string }
+export interface PlanDay { id: string; lessons: Lesson[]; fixedDate?: string }
+export interface SubjectPlan { subjectId: string; startDay: string; days: PlanDay[] }
+export interface Session extends SessionDetails {
   id: string;
   subjectId: string;
   startedAt: string | null;
@@ -16,11 +30,13 @@ export interface Session {
 export interface Goal { day: string; minutes: number }
 export interface Rest { id: string; startDay: string; endDay: string; reason: string }
 export interface StudyState {
+  groups: StudyGroup[];
   categories: Category[];
   subjects: Subject[];
   sessions: Session[];
   goals: Goal[];
   rests: Rest[];
+  plans: SubjectPlan[];
 }
 
 export type StudyAction =
@@ -28,12 +44,14 @@ export type StudyAction =
   | { type: "category.delete"; id: string }
   | ({ type: "subject.save" } & Subject)
   | { type: "subject.delete"; id: string }
-  | { type: "timer.start"; id: string; subjectId: string }
-  | { type: "timer.switch"; id: string; subjectId: string; activeId: string }
+  | ({ type: "timer.start"; id: string; subjectId: string } & SessionDetails)
+  | ({ type: "timer.switch"; id: string; subjectId: string; activeId: string } & SessionDetails)
   | { type: "timer.stop"; id: string; endedAt: string }
   | { type: "session.save"; session: Session }
   | { type: "session.delete"; id: string }
   | { type: "session.memo"; id: string; memo: string }
+  | { type: "session.assign"; id: string; lessonId: string | null; planDayId?: string | null }
+  | { type: "plan.save"; plan: SubjectPlan }
   | ({ type: "goal.set" } & Goal)
   | { type: "rest.save"; rest: Rest }
   | { type: "rest.delete"; id: string };
@@ -46,7 +64,25 @@ export class StudyError extends Error {
 }
 
 export function createInitialState(): StudyState {
-  return { categories: [{ id: "stage-2", name: "2단계" }], subjects: [], sessions: [], goals: [{ day: GOAL_START, minutes: 120 }], rests: [] };
+  return {
+    groups: [{ id: DEFAULT_GROUP_ID, name: "독학사" }],
+    categories: [{ id: "stage-2", name: "2단계", groupId: DEFAULT_GROUP_ID }],
+    subjects: [], sessions: [], goals: [{ day: GOAL_START, minutes: 120 }], rests: [], plans: [],
+  };
+}
+
+/** Snapshots created by the original tracker acquire defaults on read in both storage modes. */
+export function normalizeStudyState(state: Omit<StudyState, "groups" | "plans"> & Partial<Pick<StudyState, "groups" | "plans">>): StudyState {
+  return {
+    ...state,
+    groups: state.groups ?? [{ id: DEFAULT_GROUP_ID, name: "독학사" }],
+    categories: state.categories.map((category) => ({ ...category, groupId: category.groupId ?? DEFAULT_GROUP_ID })),
+    plans: state.plans ?? [],
+    sessions: state.sessions.map((session) => ({
+      ...session, mode: session.mode ?? "main", activity: session.activity ?? "unspecified",
+      planDayId: session.planDayId ?? null, lessonId: session.lessonId ?? null,
+    })),
+  };
 }
 
 export function activeSession(state: StudyState) {
@@ -108,6 +144,96 @@ function verifySubject(state: StudyState, subjectId: string) {
   if (!state.subjects.some((item) => item.id === subjectId)) throw new StudyError("과목을 찾을 수 없어.", 404);
 }
 
+function sessionDetails(state: StudyState, subjectId: string, value: Record<string, unknown>, previous?: Session): Required<SessionDetails> {
+  const mode = value.mode === undefined ? previous?.mode ?? "main" : value.mode;
+  const activity = value.activity === undefined ? previous?.activity ?? "unspecified" : value.activity;
+  if (mode !== "main" && mode !== "side") throw new StudyError("공부 구분을 확인해 줘.");
+  if (activity !== "lecture" && activity !== "review" && activity !== "unspecified") throw new StudyError("공부 유형을 확인해 줘.");
+  if (mode === "side") {
+    if (value.lessonId != null || value.planDayId != null) throw new StudyError("틈공부는 계획 일차나 차시에 연결할 수 없어.");
+    return { mode, activity, planDayId: null, lessonId: null };
+  }
+  const sameSubject = previous?.subjectId === subjectId;
+  const rawLesson = value.lessonId === undefined && sameSubject ? previous?.lessonId : value.lessonId;
+  // Selecting another lesson implies its own plan day, including when editing an existing record.
+  const rawDay = value.planDayId === undefined && value.lessonId === undefined && sameSubject ? previous?.planDayId : value.planDayId;
+  const lessonId = rawLesson == null ? null : identifier(rawLesson);
+  let planDayId = rawDay == null ? null : identifier(rawDay);
+  if (lessonId || planDayId) {
+    const days = state.plans.find((plan) => plan.subjectId === subjectId)?.days ?? [];
+    const day = lessonId ? days.find((item) => item.lessons.some((lesson) => lesson.id === lessonId)) :
+      days.find((item) => item.id === planDayId);
+    if (!day || (planDayId && planDayId !== day.id)) throw new StudyError("선택한 과목의 학습 일차와 차시를 확인해 줘.");
+    planDayId = day.id;
+  }
+  return { mode, activity, planDayId, lessonId };
+}
+
+function checkSchedules(state: StudyState, plans: SubjectPlan[]): StudyState {
+  try {
+    for (const plan of plans) schedulePlan(state, plan.subjectId);
+  } catch (error) {
+    if (error instanceof RangeError) throw new StudyError(error.message);
+    throw error;
+  }
+  return state;
+}
+
+function withSessions(state: StudyState, sessions: Session[]): StudyState {
+  const assigned = new Set(sessions.map((session) => session.planDayId).filter(Boolean));
+  const plans = state.plans.map((plan) => {
+    if (!plan.days.some((day) => assigned.has(day.id) !== Boolean(day.fixedDate))) return plan;
+    const schedule = schedulePlan(state, plan.subjectId);
+    return { ...plan, days: plan.days.map((day, index) => {
+      if (assigned.has(day.id)) return day.fixedDate ? day : { ...day, fixedDate: schedule[index].date };
+      if (!day.fixedDate) return day;
+      return { id: day.id, lessons: day.lessons };
+    }) };
+  });
+  const next = { ...state, sessions, plans };
+  return checkSchedules(next, plans.filter((plan, index) => plan !== state.plans[index]));
+}
+
+function savePlan(state: StudyState, raw: unknown): StudyState {
+  const value = object(raw);
+  const subjectId = identifier(value.subjectId);
+  verifySubject(state, subjectId);
+  const startDay = dayValue(value.startDay);
+  if (!Array.isArray(value.days)) throw new StudyError("학습 일차 목록을 확인해 줘.");
+  const otherPlans = state.plans.filter((plan) => plan.subjectId !== subjectId);
+  const previous = state.plans.find((plan) => plan.subjectId === subjectId);
+  const dayIds = new Set(otherPlans.flatMap((plan) => plan.days.map((day) => day.id)));
+  const lessonIds = new Set(otherPlans.flatMap((plan) => plan.days.flatMap((day) => day.lessons.map((lesson) => lesson.id))));
+  function unique(rawId: unknown, seen: Set<string>) {
+    const id = identifier(rawId);
+    if (seen.has(id)) throw new StudyError("학습 항목의 식별자가 반복돼.");
+    seen.add(id);
+    return id;
+  }
+  const days: PlanDay[] = value.days.map((row) => {
+    const day = object(row);
+    const id = unique(day.id, dayIds);
+    if (!Array.isArray(day.lessons)) throw new StudyError("차시 목록을 확인해 줘.");
+    const lessons = day.lessons.map((item) => {
+      const lesson = object(item);
+      return { id: unique(lesson.id, lessonIds), title: requiredText(lesson.title, "차시 이름") };
+    });
+    const fixedDate = previous?.days.find((item) => item.id === id)?.fixedDate;
+    return fixedDate ? { id, lessons, fixedDate } : { id, lessons };
+  });
+  const linkedDays = new Map(days.map((day) => [day.id, new Set(day.lessons.map((lesson) => lesson.id))]));
+  for (const session of state.sessions) {
+    if (session.subjectId !== subjectId || !session.planDayId) continue;
+    const lessons = linkedDays.get(session.planDayId);
+    if (!lessons || (session.lessonId && !lessons.has(session.lessonId))) {
+      throw new StudyError("공부 기록이 연결된 일차나 차시를 변경하려면 먼저 해당 기록의 연결을 옮겨 줘.", 409);
+    }
+  }
+  if (days.length === 0) return { ...state, plans: otherPlans };
+  const plan = { subjectId, startDay, days };
+  return checkSchedules({ ...state, plans: [...otherPlans, plan] }, [plan]);
+}
+
 function ensureNoOverlap(sessions: Session[], session: Session) {
   if (!session.startedAt) return;
   const start = Date.parse(session.startedAt);
@@ -136,7 +262,11 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
   const today = studyDay(now);
   switch (action.type) {
     case "category.save": {
-      const row = { id: identifier(action.id), name: requiredText(action.name, "카테고리 이름") };
+      const id = identifier(action.id);
+      const existing = state.categories.find((category) => category.id === id);
+      const groupId = action.groupId === undefined ? existing?.groupId ?? DEFAULT_GROUP_ID : identifier(action.groupId);
+      if (!state.groups.some((group) => group.id === groupId)) throw new StudyError("대분류를 찾을 수 없어.", 404);
+      const row = { id, name: requiredText(action.name, "카테고리 이름"), groupId };
       return { ...state, categories: upsert(state.categories, row) };
     }
     case "category.delete": {
@@ -159,7 +289,10 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
       if (state.sessions.some((item) => item.subjectId === id)) {
         throw new StudyError("공부 기록이 연결된 과목은 삭제할 수 없어.", 409);
       }
-      return { ...state, subjects: state.subjects.filter((item) => item.id !== id) };
+      if (state.plans.some((plan) => plan.subjectId === id && plan.days.length)) {
+        throw new StudyError("학습 목표가 남아 있어. 목표를 비운 뒤 과목을 삭제해 줘.", 409);
+      }
+      return { ...state, subjects: state.subjects.filter((item) => item.id !== id), plans: state.plans.filter((plan) => plan.subjectId !== id) };
     }
     case "timer.start":
     case "timer.switch": {
@@ -167,7 +300,10 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
       const subjectId = identifier(action.subjectId);
       verifySubject(state, subjectId);
       const current = activeSession(state);
-      if (current && current.id === id && current.subjectId === subjectId) return state;
+      const details = sessionDetails(state, subjectId, action);
+      const sameSelection = current?.subjectId === subjectId && current.mode === details.mode &&
+        current.activity === details.activity && current.planDayId === details.planDayId && current.lessonId === details.lessonId;
+      if (current?.id === id && sameSelection) return state;
       if (state.sessions.some((item) => item.id === id)) throw new StudyError("이미 사용한 기록 식별자야.", 409);
 
       let sessions = state.sessions;
@@ -175,15 +311,15 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
         if (!current || current.id !== identifier(action.activeId)) {
           throw new StudyError("진행 중인 공부가 변경됐어. 다시 확인해 줘.", 409);
         }
-        if (current.subjectId === subjectId) throw new StudyError("이미 공부 중인 과목이야.", 409);
+        if (sameSelection) throw new StudyError("이미 같은 공부를 진행하고 있어.", 409);
         if (current.startedAt! >= instant) throw new StudyError("공부 시작 직후야. 잠시 후 전환해 줘.", 409);
         sessions = upsert(sessions, { ...current, endedAt: instant });
       } else if (current) {
         throw new StudyError("이미 진행 중인 공부가 있어. 과목 전환을 이용해 줘.", 409);
       }
-      const session: Session = { id, subjectId, startedAt: instant, endedAt: null, day: null, minutes: null, memo: "" };
+      const session: Session = { id, subjectId, startedAt: instant, endedAt: null, day: null, minutes: null, memo: "", ...details };
       ensureNoOverlap(sessions, session);
-      return { ...state, sessions: [...sessions, session] };
+      return withSessions(state, [...sessions, session]);
     }
     case "timer.stop": {
       const id = identifier(action.id);
@@ -199,7 +335,8 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
       const id = identifier(value.id);
       const subjectId = identifier(value.subjectId);
       verifySubject(state, subjectId);
-      if (state.sessions.some((item) => item.id === id)) completedSession(state, id);
+      const previous = state.sessions.some((item) => item.id === id) ? completedSession(state, id) : undefined;
+      const details = sessionDetails(state, subjectId, value, previous);
       const memo = memoText(value.memo);
       let session: Session;
       if (value.startedAt === null && value.endedAt === null) {
@@ -214,18 +351,25 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
         session = { id, subjectId, startedAt, endedAt, day: null, minutes: null, memo };
         ensureNoOverlap(state.sessions, session);
       }
-      return { ...state, sessions: upsert(state.sessions, session) };
+      return withSessions(state, upsert(state.sessions, { ...session, ...details }));
     }
     case "session.delete": {
       const id = identifier(action.id);
       if (!state.sessions.some((item) => item.id === id)) return state;
       completedSession(state, id);
-      return { ...state, sessions: state.sessions.filter((item) => item.id !== id) };
+      return withSessions(state, state.sessions.filter((item) => item.id !== id));
     }
     case "session.memo": {
       const session = completedSession(state, identifier(action.id));
       return { ...state, sessions: upsert(state.sessions, { ...session, memo: memoText(action.memo) }) };
     }
+    case "session.assign": {
+      const session = completedSession(state, identifier(action.id));
+      if (action.lessonId === undefined) throw new StudyError("연결할 차시를 확인해 줘.");
+      const details = sessionDetails(state, session.subjectId, { lessonId: action.lessonId, planDayId: action.planDayId }, session);
+      return withSessions(state, upsert(state.sessions, { ...session, ...details }));
+    }
+    case "plan.save": return savePlan(state, action.plan);
     case "goal.set": {
       const day = dayValue(action.day);
       const minutes = minuteValue(action.minutes);
@@ -241,7 +385,7 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
       const endDay = dayValue(value.endDay);
       if (startDay > endDay) throw new StudyError("휴식 종료일은 시작일과 같거나 그 이후여야 해.");
       const reason = requiredText(value.reason, "휴식 사유");
-      return { ...state, rests: upsert(state.rests, { id, startDay, endDay, reason }) };
+      return checkSchedules({ ...state, rests: upsert(state.rests, { id, startDay, endDay, reason }) }, state.plans);
     }
     case "rest.delete": {
       const id = identifier(action.id);

@@ -49,10 +49,14 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
   await addDuration(page, restDay, "마케팅원론", 35);
   await addDuration(page, today, "회계학", 45);
   await addDuration(page, today, "인적자원관리", 23);
-  await page.getByRole("button", { name: "회계학 시작", exact: true }).click();
+  const picker = page.getByRole("combobox", { name: "오늘의 과목" });
+  await expect(picker.locator("option:checked")).toHaveText("인적자원관리");
+  await picker.selectOption({ label: "회계학" });
+  await page.getByRole("button", { name: "본공부 시작", exact: true }).click();
   await expect(page.getByRole("button", { name: "종료", exact: true })).toBeVisible();
   const beforeSwitch = (await snapshot(page)).sessions.find(s => s.startedAt && !s.endedAt)!;
   expect(beforeSwitch.startedAt).toBeTruthy();
+  expect(beforeSwitch.activity).toBe("lecture");
   await checkWidth(page);
   await page.screenshot({ path: info.outputPath("desktop-timer.png"), fullPage: true });
 
@@ -64,12 +68,22 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
     expect((await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id).toBe(beforeSwitch.id);
     await checkWidth(mobile);
     await mobile.screenshot({ path: info.outputPath("mobile-timer.png"), fullPage: true });
-    await mobile.getByRole("button", { name: "마케팅원론 전환", exact: true }).click();
+    await mobile.getByRole("combobox", { name: "학습 유형" }).selectOption("review");
+    await mobile.getByRole("button", { name: "본공부로 전환", exact: true }).click();
     await expect.poll(async () => (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id)
       .not.toBe(beforeSwitch.id);
+    const reviewing = (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)!;
+    expect(reviewing.subjectId).toBe(beforeSwitch.subjectId);
+    expect(reviewing.activity).toBe("review");
+    expect((await snapshot(mobile)).sessions.find(s => s.id === beforeSwitch.id)!.endedAt).toBe(reviewing.startedAt);
+    await mobile.getByRole("combobox", { name: "오늘의 과목" }).selectOption({ label: "마케팅원론" });
+    await mobile.getByRole("button", { name: "틈공부로 전환", exact: true }).click();
+    await expect.poll(async () => (await snapshot(mobile)).sessions.find(s => s.startedAt && !s.endedAt)?.id)
+      .not.toBe(reviewing.id);
     const switched = await snapshot(mobile);
     const current = switched.sessions.find(s => s.startedAt && !s.endedAt)!;
-    expect(switched.sessions.find(s => s.id === beforeSwitch.id)!.endedAt).toBe(current.startedAt);
+    expect(switched.sessions.find(s => s.id === reviewing.id)!.endedAt).toBe(current.startedAt);
+    expect(current.mode).toBe("side");
     const startMs = Date.parse(current.startedAt!);
     // Pick a real, past second later than the recorded start for the correction field.
     const correctedMs = (Math.floor(startMs / 1000) + 1) * 1000;
@@ -97,14 +111,17 @@ test("기기 간 타이머, 과목 전환, 종료 시각 수정, 복기와 분�
   await expect(page.getByText("다음에는 시장세분화 예제를 다시 풀기")).toBeVisible();
   await page.getByRole("link", { name: "학습 분석" }).click();
   await expect(page.getByRole("heading", { name: "누적 목표와 실제" })).toBeVisible();
-  await expect(page.getByRole("button", { name: restDay + " · 35분 · 휴식" })).toBeVisible();
+  const restCell = page.getByRole("button", { name: new RegExp("^" + restDay + " · 35분") });
+  await expect(restCell).toBeVisible();
+  await expect(restCell).toHaveAccessibleName(/마케팅원론/);
+  await expect(restCell).toHaveAccessibleName(/휴식/);
   await checkWidth(page);
   await page.screenshot({ path: info.outputPath("desktop-analysis.png"), fullPage: true });
   await page.getByRole("button", { name: "주별", exact: true }).click();
   await expect(page.getByRole("heading", { name: "주별 공부시간" })).toBeVisible();
   await page.getByRole("button", { name: "월별", exact: true }).click();
   await expect(page.getByRole("heading", { name: "월별 공부시간" })).toBeVisible();
-  await page.getByRole("button", { name: restDay + " · 35분 · 휴식" }).click();
+  await restCell.click();
   await expect(page.getByLabel("학습일 선택")).toHaveValue(restDay);
   await expect(page.getByText("총시간으로 입력", { exact: false })).toBeVisible();
 

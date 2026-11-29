@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowUpRight,
   CalendarRange,
@@ -9,15 +9,19 @@ import {
   Layers3,
   TrendingUp,
 } from "lucide-react";
-import type { StudyState } from "@/lib/study";
+import { DEFAULT_GROUP_ID, type StudyActivity, type StudyState } from "@/lib/study";
 import {
   cumulative,
-  dayStats,
+  activityLabels,
+  inStudyGroup,
+  leadingSubject,
   periodBounds,
   shiftDay,
   studyDay,
   summary,
+  type DayStats,
 } from "@/lib/analytics";
+import styles from "./analysis.module.css";
 
 type Mode = "day" | "week" | "month";
 type Sample = {
@@ -25,6 +29,7 @@ type Sample = {
   date: string;
   seconds: number;
   subjectSeconds: Record<string, number>;
+  subjectActivities?: DayStats["subjectActivities"];
 };
 const modeNames = { day: "일", week: "주", month: "월" };
 const fmt = (seconds: number) => {
@@ -38,6 +43,12 @@ const shortDate = (day: string) => day.slice(5).replace("-", ".");
 const weekLabels = ["일", "월", "화", "수", "목", "금", "토"];
 const weekday = (day: string) => new Date(day + "T12:00:00Z").getUTCDay();
 const dateMin = (a: string, b: string) => (a < b ? a : b);
+const activities: StudyActivity[] = ["lecture", "review", "unspecified"];
+function activityColor(color: string, activity: StudyActivity) {
+  if (activity === "review") return `color-mix(in srgb, ${color} 48%, #fff)`;
+  if (activity === "unspecified") return `repeating-linear-gradient(135deg, ${color} 0 3px, #263637 3px 4px)`;
+  return color;
+}
 function Bars({ samples, state }: { samples: Sample[]; state: StudyState }) {
   const max = Math.max(
     3600,
@@ -51,40 +62,41 @@ function Bars({ samples, state }: { samples: Sample[]; state: StudyState }) {
         <span>0</span>
       </div>
       <div className="bars">
-        {samples.map((s, i) => (
-          <div
-            className="bar-col"
-            key={s.date}
-            title={s.date + " · " + fmt(s.seconds)}
-            aria-label={s.date + " " + fmt(s.seconds)}
-          >
-            <div className="bar-slot">
-              <div
-                className="bar-stack"
-                style={{ height: Math.min(100, (s.seconds / max) * 100) + "%" }}
-              >
-                {state.subjects.map((sub) => {
-                  const sec = s.subjectSeconds[sub.id] || 0;
-                  return (
-                    sec > 0 && (
-                      <div
-                        key={sub.id}
-                        style={{
-                          height: (sec / s.seconds) * 100 + "%",
-                          background: sub.color,
-                        }}
-                        title={sub.name + " " + fmt(sec)}
-                      />
-                    )
-                  );
-                })}
+        {samples.map((s, i) => {
+          const segments = s.subjectActivities
+            ? activities.flatMap((activity) => state.subjects.map((sub) => ({
+                key: sub.id + "/" + activity,
+                label: sub.name + " " + activityLabels[activity],
+                color: activityColor(sub.color, activity),
+                seconds: s.subjectActivities?.[sub.id]?.[activity] ?? 0,
+              })))
+            : state.subjects.map((sub) => ({ key: sub.id, label: sub.name, color: sub.color, seconds: s.subjectSeconds[sub.id] ?? 0 }));
+          const visible = segments.filter((segment) => segment.seconds > 0);
+          const label = [s.date, "총 " + fmt(s.seconds), ...visible.map((v) => v.label + " " + fmt(v.seconds))].join(" · ");
+          return (
+            <div
+              className="bar-col"
+              key={s.date}
+              title={label}
+              aria-label={label}
+              role="img"
+            >
+              <div className="bar-slot">
+                <div
+                  className="bar-stack"
+                  style={{ height: Math.min(100, (s.seconds / max) * 100) + "%" }}
+                >
+                  {visible.map((segment) => (
+                    <div key={segment.key} style={{ height: (segment.seconds / s.seconds) * 100 + "%", background: segment.color }} />
+                  ))}
+                </div>
               </div>
+              <span className={i === samples.length - 1 ? "last" : ""}>
+                {s.label}
+              </span>
             </div>
-            <span className={i === samples.length - 1 ? "last" : ""}>
-              {s.label}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -144,6 +156,12 @@ export function WeekCard({
         state={state}
       />
       <Legend state={state} values={week.subjectSeconds} />
+      <div className="legend" aria-label="공부 유형">
+        {activities.filter((activity) => activity !== "unspecified" || week.days.some((d) =>
+          Object.values(d.subjectActivities).some((value) => value.unspecified > 0))).map((activity) => (
+          <span key={activity}><i style={{ background: activityColor("#7f9b97", activity) }} />{activityLabels[activity]}</span>
+        ))}
+      </div>
     </section>
   );
 }
@@ -246,20 +264,22 @@ function CumulativeChart({
     </section>
   );
 }
-function Heatmap({
+export function Heatmap({
   state,
   now,
   end,
   onDay,
+  selectedDay,
 }: {
   state: StudyState;
   now: number;
   end: string;
   onDay: (day: string) => void;
+  selectedDay?: string;
 }) {
   const monday = periodBounds(end, "week").startDay;
   const start = shiftDay(monday, -7 * 12);
-  const days = summary(state, start, end, now).days;
+  const heat = summary(state, start, end, now);
   return (
     <section className="panel heat-panel">
       <div className="panel-top">
@@ -276,7 +296,7 @@ function Heatmap({
           ))}
         </div>
         <div className="heat-grid">
-          {days.map((d) => {
+          {heat.days.map((d) => {
             const level =
               d.seconds === 0
                 ? 0
@@ -287,20 +307,23 @@ function Heatmap({
                     : d.seconds < 7200
                       ? 3
                       : 4;
-            const label =
-              d.day + " · " + fmt(d.seconds) + (d.rest ? " · 휴식" : "");
+            const lead = leadingSubject(state, d);
+            const label = [d.day, fmt(d.seconds), d.rest && "휴식", lead?.name].filter(Boolean).join(" · ");
             return (
               <button
                 key={d.day}
                 aria-label={label}
+                aria-pressed={selectedDay === undefined ? undefined : selectedDay === d.day}
                 title={label}
-                className={"heat level" + level + (d.rest ? " rest" : "")}
+                className={"heat level" + level + (d.rest ? " rest" : "") + " " + styles.heatDay}
+                style={lead ? { backgroundColor: `color-mix(in srgb, ${lead.color} ${[0, 30, 52, 75, 100][level]}%, #263637)` } : undefined}
                 onClick={() => onDay(d.day)}
               />
             );
           })}
         </div>
       </div>
+      <Legend state={state} values={heat.subjectSeconds} />
       <div className="heat-legend">
         <span>적게</span>
         {[0, 1, 2, 3, 4].map((i) => (
@@ -410,7 +433,7 @@ function Breakdown({
   );
 }
 export function Analytics({
-  state,
+  state: account,
   now,
   onDay,
 }: {
@@ -418,6 +441,11 @@ export function Analytics({
   now: number;
   onDay: (d: string) => void;
 }) {
+  const [group, setGroup] = useState(DEFAULT_GROUP_ID);
+  const groups = account.groups;
+  const selectedGroup = groups.find((g) => g.id === group) ?? groups[0];
+  const groupId = selectedGroup?.id ?? DEFAULT_GROUP_ID;
+  const state = useMemo(() => inStudyGroup(account, groupId), [account, groupId]);
   const [mode, setMode] = useState<Mode>("day");
   const [selected, setSelected] = useState("");
   const today = studyDay(now),
@@ -450,6 +478,16 @@ export function Analytics({
   const previousLabel = { day: "전날", week: "이전 주", month: "이전 달" }[mode];
   return (
     <div className="stats-grid">
+      <div className={"wide " + styles.groupHeading}>
+        <h2>{selectedGroup?.name ?? "독학사"} 누적 분석</h2>
+        {groups.length > 1 && (
+          <select aria-label="분석 대분류" value={groupId} onChange={(e) => setGroup(e.target.value)}>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        )}
+      </div>
+      <Breakdown key={groupId} state={state} now={now} end={end} />
+      <Heatmap state={state} now={now} end={end} onDay={onDay} />
       <div className="analysis-controls">
         <div className="segment">
           {(["day", "week", "month"] as const).map((m) => (
@@ -497,11 +535,9 @@ export function Analytics({
         <Bars samples={samples} state={state} />
         <Legend state={state} values={current.subjectSeconds} />
       </section>
-      <CumulativeChart state={state} now={now} end={end} />
-      <Breakdown state={state} now={now} end={end} />
-      <div className="wide">
-        <Heatmap state={state} now={now} end={end} onDay={onDay} />
-      </div>
+      {groups.length <= 1 && (
+        <div className="wide"><CumulativeChart state={state} now={now} end={end} /></div>
+      )}
     </div>
   );
 }

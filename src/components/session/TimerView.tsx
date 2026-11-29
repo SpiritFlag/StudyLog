@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Clock3, Square } from "lucide-react";
 import { activeSession, type Session } from "@/lib/study";
-import { dayStats, studyDay } from "@/lib/analytics";
+import { activityLabels, dayStats, studyDay } from "@/lib/analytics";
+import { lessonSeconds, schedulePlan } from "@/lib/plans";
+import { newSelection, recentSubject, sessionSelection, StudyFields, SubjectOptions, type StudySelection } from "./SessionFields";
 import { TrackScene } from "./TrackScene";
 import { buildTrackData } from "./trackData";
 import {
@@ -112,16 +114,34 @@ function StopDialog({
   );
 }
 
-export function TimerView({
+export function TimerView(props: SessionViewProps) {
+  const active = activeSession(props.state);
+  return <TimerWorkspace key={active?.id ?? "idle"} {...props} />;
+}
+
+function TimerWorkspace({
   state,
   act,
   now,
   onManageSubjects,
 }: SessionViewProps) {
   const active = activeSession(state);
-  const subject = state.subjects.find((s) => s.id === active?.subjectId);
-  const category = state.categories.find((c) => c.id === subject?.categoryId);
-  const stats = dayStats(state, studyDay(now), now);
+  const today = studyDay(now);
+  const stats = dayStats(state, today, now);
+  const defaultSelection = useMemo(() => active
+    ? sessionSelection(active)
+    : newSelection(state, recentSubject(state), today), [active, state, today]);
+  const [draft, setDraft] = useState<StudySelection | null>(null);
+  const selection = draft ?? defaultSelection;
+  const subject = state.subjects.find((s) => s.id === selection.subjectId);
+  const runningSubject = state.subjects.find((s) => s.id === active?.subjectId);
+  const currentGoal = useMemo(() => schedulePlan(state, selection.subjectId).find((day) => day.date === today),
+    [state, selection.subjectId, today]);
+  const totals = currentGoal?.lessons.map((lesson) => ({ ...lesson, seconds: lessonSeconds(state, lesson.id, now) })) ?? [];
+  const sameActivity = !!active && selection.subjectId === active.subjectId && selection.activity === defaultSelection.activity;
+  const runningMain = sameActivity && defaultSelection.mode === "main"
+    && selection.planDayId === defaultSelection.planDayId && selection.lessonId === defaultSelection.lessonId;
+  const runningSide = sameActivity && defaultSelection.mode === "side";
   const goalSeconds = stats.goalMinutes * 60;
   const remaining = goalSeconds - stats.seconds;
   const goalDifference = remaining >= 60
@@ -134,31 +154,18 @@ export function TimerView({
   const elapsed = active?.startedAt
     ? Math.max(0, (now - Date.parse(active.startedAt)) / 1000)
     : 0;
-  const change = async (subjectId: string) => {
-    if (busy) return;
+  const change = async (mode: StudySelection["mode"]) => {
+    if (busy || !subject || (mode === "main" ? runningMain : runningSide)) return;
+    const next = mode === "main" ? { ...selection, mode } : { ...selection, mode, planDayId: null, lessonId: null };
     setBusy(true);
     try {
       const id = crypto.randomUUID();
-      if (active)
-        await act({ type: "timer.switch", id, subjectId, activeId: active.id });
-      else await act({ type: "timer.start", id, subjectId });
+      if (active) await act({ type: "timer.switch", id, ...next, activeId: active.id });
+      else await act({ type: "timer.start", id, ...next });
     } finally {
       setBusy(false);
     }
   };
-  const firstCategory =
-    category?.id ||
-    state.categories.find((c) =>
-      state.subjects.some((s) => s.categoryId === c.id),
-    )?.id;
-  const groups = state.categories
-    .map((c) => ({
-      category: c,
-      subjects: state.subjects.filter(
-        (s) => s.categoryId === c.id && s.id !== subject?.id,
-      ),
-    }))
-    .filter((group) => group.subjects.length);
   return (
     <section className={styles.timerSection} aria-label="공부 타이머">
       <div className={styles.hero}>
@@ -176,37 +183,38 @@ export function TimerView({
               {active ? "진행 중" : "대기 중"}
             </span>
           </div>
+          {subject && (
+            <label className={styles.subjectPicker}>
+              <span>오늘의 과목</span>
+              <select aria-label="오늘의 과목" value={subject.id} disabled={busy}
+                onChange={(e) => setDraft(newSelection(state, e.target.value, today))}>
+                <SubjectOptions state={state} />
+              </select>
+            </label>
+          )}
           <div
             className={styles.timerDigits}
             aria-label={"이번 공부 " + duration(elapsed)}
           >
             {digits(elapsed)}
           </div>
-          {active && subject ? (
+          {active && runningSubject && (
             <div className={styles.nowSubject}>
-              <Dot color={subject.color} />
+              <Dot color={runningSubject.color} />
               <span className={styles.subjectInfo}>
-                <span>{category?.name} · {subject.name}</span>
-                {stats.subjectSeconds[subject.id] > 0 && <small className={styles.subjectToday}>이 과목 오늘 {duration(stats.subjectSeconds[subject.id])}</small>}
+                <span>{runningSubject.name} · {activityLabels[active.activity ?? "unspecified"]} · {active.mode === "side" ? "틈공부" : "본공부"}</span>
+                <small className={styles.subjectToday}>이 과목 오늘 {duration(stats.subjectSeconds[runningSubject.id] ?? 0)}</small>
               </span>
-              <button
-                className={styles.stopButton}
-                type="button"
-                disabled={busy}
-                onClick={() => setStop({ id: active.id, at: Date.now() })}
-              >
+              <button className={styles.stopButton} type="button" disabled={busy}
+                onClick={() => setStop({ id: active.id, at: Date.now() })}>
                 <Square size={9} fill="currentColor" aria-hidden="true" /> 종료
               </button>
-            </div>
-          ) : (
-            <div className={styles.idleCaption}>
-              과목을 선택해 공부를 시작하세요.
             </div>
           )}
         </div>
         <div className={styles.landscape}>
           <TrackScene
-            color={subject?.color || "#e3f99e"}
+            color={runningSubject?.color ?? subject?.color ?? "#e3f99e"}
             running={!!active}
             progress={progress}
             goal={goalSeconds > 0}
@@ -266,84 +274,50 @@ export function TimerView({
           </div>
         </div>
       </div>
-      <div className={styles.subjectsPanel}>
-        <div className={styles.panelTitle}>
-          <h2>{active ? "다른 과목 이어서 공부하기" : "공부할 과목"}</h2>
-          {onManageSubjects && state.subjects.length > 0 && (
-            <button
-              type="button"
-              className={styles.textButton}
-              onClick={onManageSubjects}
-            >
-              과목 관리 <span aria-hidden="true">↗</span>
+      {subject ? (
+        <div className={styles.subjectsPanel}>
+          <StudyFields state={state} selection={selection} onChange={setDraft} chooseMode={false} />
+          <div className={styles.startActions}>
+            <button type="button" className={styles.primary} onClick={() => void change("main")} disabled={busy || runningMain}>
+              {active ? runningMain ? "본공부 중" : "본공부로 전환" : "본공부 시작"}
             </button>
-          )}
-        </div>
-        {!state.subjects.length ? (
-          <div className={styles.emptyStart}>
-            <div>
-              <strong>첫 과목을 등록해 보세요.</strong>
-              <span>과목을 등록하면 여기서 바로 타이머를 켤 수 있어요.</span>
+            <button type="button" className={styles.secondary} onClick={() => void change("side")} disabled={busy || runningSide}>
+              {active ? runningSide ? "틈공부 중" : "틈공부로 전환" : "틈공부 시작"}
+            </button>
+            {onManageSubjects && <button type="button" className={styles.textButton} onClick={onManageSubjects}>과목 관리</button>}
+          </div>
+          <div className={styles.dailyLessons}>
+            <div className={styles.panelTitle}>
+              <h2>{subject.name} · 오늘의 차시 목표</h2>
+              {currentGoal && <span>{currentGoal.number}일차 · {totals.filter((lesson) => lesson.seconds >= 1).length}/{totals.length}차시</span>}
             </div>
-            {onManageSubjects && (
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={onManageSubjects}
-              >
-                과목 등록
-              </button>
-            )}
-          </div>
-        ) : !groups.length ? (
-          <p className={styles.muted}>현재 과목을 공부하고 있어요.</p>
-        ) : (
-          <div className={styles.categoryGroups} key={firstCategory}>
-            {groups.map(({ category: c, subjects }) => (
-              <details
-                key={c.id}
-                className={styles.group}
-                open={c.id === firstCategory}
-              >
-                <summary>
-                  <span className={styles.chevron} aria-hidden="true">
-                    ›
-                  </span>
-                  {c.name}
-                  <span className={styles.count}>{subjects.length}</span>
-                </summary>
-                <div className={styles.subjectGrid}>
-                  {subjects.map((s) => (
-                    <button
-                      key={s.id}
-                      disabled={busy}
-                      type="button"
-                      className={styles.subjectTile}
-                      onClick={() => void change(s.id)}
-                      aria-label={s.name + " " + (active ? "전환" : "시작")}
-                      aria-describedby={stats.subjectSeconds[s.id] > 0 ? "subject-today-" + s.id : undefined}
-                    >
-                      <Dot color={s.color} />
-                      <span className={styles.subjectInfo}>
-                        <strong>{s.name}</strong>
-                        {stats.subjectSeconds[s.id] > 0 && <small className={styles.subjectToday} id={"subject-today-" + s.id}>오늘 {duration(stats.subjectSeconds[s.id])}</small>}
-                      </span>
-                      <span className={styles.subjectAction}>
-                        {active ? "전환" : "시작"}{" "}
-                        <span aria-hidden="true">▸</span>
-                      </span>
+            {totals.length ? (
+              <ul>
+                {totals.map((lesson) => (
+                  <li key={lesson.id}>
+                    <button type="button" onClick={() => setDraft({ ...selection, planDayId: currentGoal!.id, lessonId: lesson.id })}
+                      aria-pressed={selection.lessonId === lesson.id}>
+                      <span className={styles.lessonMark} aria-label={lesson.seconds >= 1 ? "학습함" : "미학습"}>{lesson.seconds >= 1 ? "✓" : "○"}</span>
+                      <span>{lesson.title}</span><small>{duration(lesson.seconds)}</small>
                     </button>
-                  ))}
-                </div>
-              </details>
-            ))}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className={styles.muted}>오늘 예정된 차시가 없어요.</p>}
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className={styles.subjectsPanel}>
+          <div className={styles.emptyStart}>
+            <strong>첫 과목을 등록해 보세요.</strong>
+            {onManageSubjects && <button type="button" className={styles.primary} onClick={onManageSubjects}>과목 등록</button>}
+          </div>
+        </div>
+      )}
       {active && stop?.id === active.id && (
         <StopDialog
           session={active}
-          name={subject?.name || "과목"}
+          name={runningSubject?.name || "과목"}
           candidate={stop.at}
           act={act}
           onClose={() => setStop(null)}

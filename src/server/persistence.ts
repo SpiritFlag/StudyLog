@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import { studyAccounts } from "../db/schema";
-import { createInitialState, type StudyState } from "../lib/study";
+import { createInitialState, normalizeStudyState, type StudyState } from "../lib/study";
 import { useLocalStudyDatabase } from "./config";
 
 export type StudySnapshot = { version: number; state: StudyState };
@@ -22,7 +22,7 @@ export async function readStudy(ownerId: string): Promise<StudySnapshot> {
     .select({ version: studyAccounts.version, state: studyAccounts.state })
     .from(studyAccounts)
     .where(eq(studyAccounts.ownerId, ownerId));
-  return row ?? { version: 0, state: createInitialState() };
+  return row ? { ...row, state: normalizeStudyState(row.state) } : { version: 0, state: createInitialState() };
 }
 
 /** The version predicate makes a subject switch atomic even across Vercel instances. */

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { schedulePlan } from "@/lib/plans";
 import {
   BookOpen,
   Check,
@@ -333,6 +334,22 @@ function Rests({ state, act, today }: Props) {
     reason: "",
   });
   const [draft, setDraft] = useState<Rest>(fresh);
+  const [scheduleError, setScheduleError] = useState("");
+  function scheduleChange(nextRests: Rest[]) {
+    const next = { ...state, rests: nextRests };
+    const lines: string[] = [];
+    for (const plan of state.plans) {
+      const name = state.subjects.find(s => s.id === plan.subjectId)?.name;
+      const oldDates = new Map(schedulePlan(state, plan.subjectId).map(day => [day.id, day.date]));
+      for (const day of schedulePlan(next, plan.subjectId)) {
+        const previous = oldDates.get(day.id);
+        if (previous && previous !== day.date) lines.push(`${name} ${day.number}일차 · ${previous} → ${day.date}`);
+      }
+    }
+    if (!lines.length) return "";
+    const remaining = lines.length > 5 ? `\n외 ${lines.length - 5}개 일차` : "";
+    return `공부 계획 ${lines.length}개 일차의 예정일이 바뀌어.\n${lines.slice(0, 5).join("\n")}${remaining}`;
+  }
   return (
     <section className="panel">
       <div className="panel-top">
@@ -357,10 +374,11 @@ function Rests({ state, act, today }: Props) {
                 name={r.reason}
                 edit={() => setDraft(r)}
                 remove={() => {
+                  const changes = scheduleChange(state.rests.filter(rest => rest.id !== r.id));
                   if (
                     window.confirm(
                       r.reason +
-                        " 휴식을 삭제할까? 해당 날짜에 원래 목표가 적용돼.",
+                        " 휴식을 삭제할까? 해당 날짜에 원래 목표가 적용돼." + (changes ? "\n\n" + changes : ""),
                     )
                   )
                     void act({ type: "rest.delete", id: r.id });
@@ -373,10 +391,20 @@ function Rests({ state, act, today }: Props) {
         className="rest-form"
         onSubmit={async (e) => {
           e.preventDefault();
+          const rest = { ...draft, id: draft.id || crypto.randomUUID() };
+          let changes: string;
+          try {
+            changes = scheduleChange([...state.rests.filter(r => r.id !== rest.id), rest]);
+            setScheduleError("");
+          } catch (error) {
+            setScheduleError(error instanceof Error ? error.message : "휴식 기간과 계획 종료일을 확인해 줘.");
+            return;
+          }
+          if (changes && !window.confirm(changes + "\n\n이 일정으로 저장할까?")) return;
           if (
             await act({
               type: "rest.save",
-              rest: { ...draft, id: draft.id || crypto.randomUUID() },
+              rest,
             })
           )
             setDraft(fresh());
@@ -412,6 +440,7 @@ function Rests({ state, act, today }: Props) {
             />
           </label>
         </div>
+        {scheduleError && <p role="alert">{scheduleError}</p>}
         <div className="inline-form">
           <label>
             휴식 사유

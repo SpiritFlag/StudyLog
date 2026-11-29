@@ -10,6 +10,7 @@ import {
   Clock3,
   History,
   LoaderCircle,
+  ListChecks,
   Menu,
   Plus,
   Settings2,
@@ -21,11 +22,13 @@ import { studyDay } from "@/lib/analytics";
 import { TimerView, HistoryView } from "./session";
 import { Analytics, WeekCard } from "./Stats";
 import Settings from "./Settings";
+import StudyGoals from "./StudyGoals";
 
 const pages = [
   { id: "today", title: "오늘의 공부", icon: Activity },
   { id: "stats", title: "학습 분석", icon: ChartNoAxesCombined },
   { id: "history", title: "공부 기록", icon: History },
+  { id: "goals", title: "공부 목표", icon: ListChecks },
   { id: "settings", title: "과목과 설정", icon: Settings2 },
 ] as const;
 type Page = (typeof pages)[number]["id"];
@@ -303,6 +306,8 @@ function Workspace({ account }: { account: boolean }) {
             act={act}
             today={today}
           />
+        ) : page === "goals" ? (
+          <StudyGoals state={snapshot.state} act={act} now={now} onManageSubjects={manage} />
         ) : page === "stats" ? (
           <Analytics
             state={snapshot.state}

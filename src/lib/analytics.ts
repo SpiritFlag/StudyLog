@@ -1,8 +1,10 @@
 import { DAY_MS, GOAL_START, dayRange, dayStartMs, studyDay, type Instant } from "./dates";
-import type { Rest, Session, StudyState } from "./study";
+import { DEFAULT_GROUP_ID, type Rest, type Session, type StudyActivity, type StudyMode, type StudyState } from "./study";
 
 export { GOAL_START, dayRange, dayStartMs, shiftDay, studyDay, periodBounds } from "./dates";
 export type { Instant, Period } from "./dates";
+
+export const activityLabels: Record<StudyActivity, string> = { lecture: "강의", review: "복습", unspecified: "미분류" };
 
 export interface DayStats {
   day: string;
@@ -10,6 +12,7 @@ export interface DayStats {
   goalMinutes: number;
   rest: Rest | undefined;
   subjectSeconds: Record<string, number>;
+  subjectActivities: Record<string, Record<StudyActivity, number>>;
   sessions: Session[];
 }
 
@@ -37,36 +40,81 @@ function addSegment(day: DayStats, session: Session, seconds: number) {
   day.sessions.push(session);
   day.seconds += seconds;
   day.subjectSeconds[session.subjectId] = (day.subjectSeconds[session.subjectId] ?? 0) + seconds;
+  const activities = day.subjectActivities[session.subjectId] ??= { lecture: 0, review: 0, unspecified: 0 };
+  activities[session.activity ?? "unspecified"] += seconds;
+}
+
+function forSessionDays(session: Session, from: number, until: number, now: number, visit: (dateMs: number, seconds: number) => void) {
+  if (session.day !== null && session.minutes !== null) {
+    const dateMs = dayStartMs(session.day);
+    if (dateMs >= from && dateMs < until) visit(dateMs, session.minutes * 60);
+    return;
+  }
+  if (!session.startedAt) return;
+  const start = Math.max(from, Date.parse(session.startedAt));
+  const end = Math.min(until, session.endedAt ? Date.parse(session.endedAt) : now);
+  for (let cursor = start; cursor < end;) {
+    const dateMs = dayStartMs(studyDay(cursor));
+    const boundary = Math.min(end, dateMs + DAY_MS);
+    visit(dateMs, (boundary - cursor) / 1000);
+    cursor = boundary;
+  }
 }
 
 function collectDays(state: StudyState, startDay: string, endDay: string, now: Instant): DayStats[] {
   const days = dayRange(startDay, endDay).map((day): DayStats => {
     const rest = restForDay(state, day);
-    return { day, rest, seconds: 0, goalMinutes: rest ? 0 : scheduledMinutes(state, day), subjectSeconds: dictionary(), sessions: [] };
+    return { day, rest, seconds: 0, goalMinutes: rest ? 0 : scheduledMinutes(state, day), subjectSeconds: dictionary(), subjectActivities: Object.create(null), sessions: [] };
   });
   if (days.length === 0) return days;
   const firstMs = dayStartMs(startDay);
   const limitMs = dayStartMs(endDay) + DAY_MS;
   const nowMs = new Date(now).getTime();
   for (const session of state.sessions) {
-    if (session.day !== null && session.minutes !== null) {
-      if (session.day >= startDay && session.day <= endDay) {
-        const index = (dayStartMs(session.day) - firstMs) / DAY_MS;
-        addSegment(days[index], session, session.minutes * 60);
-      }
-      continue;
-    }
-    if (!session.startedAt) continue;
-    const startMs = Math.max(firstMs, Date.parse(session.startedAt));
-    const endMs = Math.min(limitMs, session.endedAt ? Date.parse(session.endedAt) : nowMs);
-    for (let cursor = startMs; cursor < endMs;) {
-      const index = Math.floor((cursor - firstMs) / DAY_MS);
-      const boundary = Math.min(endMs, firstMs + (index + 1) * DAY_MS);
-      addSegment(days[index], session, (boundary - cursor) / 1000);
-      cursor = boundary;
-    }
+    forSessionDays(session, firstMs, limitMs, nowMs, (dateMs, seconds) => {
+      addSegment(days[(dateMs - firstMs) / DAY_MS], session, seconds);
+    });
   }
   return days;
+}
+
+export function inStudyGroup(state: StudyState, groupId: string): StudyState {
+  const categories = state.categories.filter((c) => (c.groupId ?? DEFAULT_GROUP_ID) === groupId);
+  const categoryIds = new Set(categories.map((c) => c.id));
+  const subjects = state.subjects.filter((s) => categoryIds.has(s.categoryId));
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  return { ...state, categories, subjects, sessions: state.sessions.filter((s) => subjectIds.has(s.subjectId)) };
+}
+
+export function leadingSubject(state: StudyState, day: DayStats) {
+  let best: StudyState["subjects"][number] | undefined;
+  for (const subject of state.subjects) {
+    if ((day.subjectSeconds[subject.id] ?? 0) > (best ? day.subjectSeconds[best.id] : 0)) best = subject;
+  }
+  return best;
+}
+
+export function recordOrder(a: Session, b: Session): number {
+  if (!a.startedAt) return b.startedAt ? 1 : 0;
+  if (!b.startedAt) return -1;
+  return Date.parse(a.startedAt) - Date.parse(b.startedAt);
+}
+
+export function subjectHistory(sessions: Session[], subjectId: string, mode: StudyMode) {
+  const byDay = new Map<string, { day: string; seconds: number; sessions: Session[] }>();
+  for (const session of sessions) {
+    if (session.subjectId !== subjectId || (session.mode ?? "main") !== mode || (!session.day && !session.endedAt)) continue;
+    forSessionDays(session, -Infinity, Infinity, 0, (dateMs, seconds) => {
+      const day = studyDay(dateMs);
+      const row = byDay.get(day) ?? { day, seconds: 0, sessions: [] };
+      row.seconds += seconds;
+      row.sessions.push(session);
+      byDay.set(day, row);
+    });
+  }
+  return Array.from(byDay.values()).sort((a, b) => a.day.localeCompare(b.day)).map((row, index) => ({
+    ...row, sessions: row.sessions.sort(recordOrder), number: mode === "main" ? index + 1 : null,
+  }));
 }
 
 export function dayStats(state: StudyState, day: string, now: Instant = Date.now()): DayStats {
