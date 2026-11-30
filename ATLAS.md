@@ -60,7 +60,9 @@ Next.js App Router, React, TypeScript, Tailwind CSS와 CSS Modules를 사용한�
 
 예를 들어 `get_study_plan({period:"week",date:"2026-12-02"})`는 월요일 11월 30일부터 일요일 12월 6일까지, `get_study_plan({month:"2026-12"})`는 12월의 31일을 반환한다. 명시적 시작·종료일은 최대 366일이다. 개별 기록 목록은 `offset`, `limit`, `nextOffset`으로 이어서 조회한다.
 
-개발 MCP도 상용 Clerk 인스턴스를 사용한다. `CLERK_AUTHORIZATION_SERVER`는 `https://clerk.spiritflag.work`, `CLERK_OAUTH_CLIENT_ID`는 MoneyBook과 같은 ChatGPT 공용 클라이언트 메타데이터 URL인 `https://chatgpt.com/oauth/client.json`이다. `MCP_RESOURCE_URL`은 환경별로 지정한다. 개발 리소스는 `https://dev.studylog.spiritflag.work/mcp`, 운영용 리소스 주소는 `https://studylog.spiritflag.work/mcp`다. 연결 클라이언트는 해당 URL을 OAuth resource로 요청한다. `/.well-known/oauth-protected-resource/mcp`가 발급자와 리소스 주소를 알린다. Vercel이 개발 배포를 보호하는 경우 외부 클라이언트가 이 경로와 `/mcp`에 접근할 수 있어야 OAuth 연결을 시작할 수 있다.
+개발 MCP도 상용 Clerk 인스턴스를 사용한다. `CLERK_AUTHORIZATION_SERVER`는 `https://clerk.spiritflag.work`, `CLERK_OAUTH_CLIENT_ID`는 MoneyBook과 같은 ChatGPT 공용 클라이언트 메타데이터 URL인 `https://chatgpt.com/oauth/client.json`이다. `MCP_RESOURCE_URL`은 환경별로 지정한다. 개발 리소스는 `https://dev.studylog.spiritflag.work/mcp`, 운영용 리소스 주소는 `https://studylog.spiritflag.work/mcp`다. 연결 클라이언트는 해당 URL을 OAuth resource로 요청한다. `/.well-known/oauth-protected-resource/mcp`가 발급자와 리소스 주소를 알린다.
+
+개발 도메인 `dev.studylog.spiritflag.work`은 Vercel 배포 보호의 호스트 예외다. 외부 MCP 클라이언트는 이 도메인에서 OAuth 안내를 읽을 수 있고, 공부 기록을 조회하려면 Clerk access token이 필요하다. 개발 웹의 `/api/study`에는 Clerk 세션이 필요하다. 개별 `vercel.app` 프리뷰 URL에는 Vercel 배포 보호가 적용된다.
 
 ## 검증
 
