@@ -51,7 +51,7 @@ function addSegment(day: DayStats, session: Session, seconds: number) {
   day.studyKindSeconds[studyKind(session)] += seconds;
 }
 
-function forSessionDays(session: Session, from: number, until: number, now: number, visit: (dateMs: number, seconds: number) => void) {
+export function forSessionDays(session: Session, from: number, until: number, now: number, visit: (dateMs: number, seconds: number) => void) {
   if (session.day !== null && session.minutes !== null) {
     const dateMs = dayStartMs(session.day);
     if (dateMs >= from && dateMs < until) visit(dateMs, session.minutes * 60);

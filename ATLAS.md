@@ -47,8 +47,23 @@ Next.js App Router, React, TypeScript, Tailwind CSS와 CSS Modules를 사용한�
 
 `src/components/session/`은 타이머, 종료 확인, 수동 입력과 메모를 맡는다. 대기 중인 타이머는 오늘 일정에 잡힌 과목을 우선하고, 여러 개면 그중 최근에 공부한 과목을 선택한다. 일정이 없으면 전체 과목 중 최근 과목을 선택한다. 강의·복습·틈공부 버튼은 시작과 전환을 겸한다. 타이머 옆에 최근 7일 누적 막대를 두고, 오늘의 진도는 차시 목표에서 확인한다. `Stats.tsx`는 주간 막대와 분석의 기간 비교, 누적선, 대분류 내 단계·과목 비중을 그린다. 분석과 날짜별 기록이 공유하는 히트맵에서 색상은 그날 가장 오래 공부한 과목, 농도는 해당 범위의 전체 공부 시간이다. 셀을 선택하면 그날의 기록을 연다. 분석의 이전 기간 값은 이전 일·주·월 전체 합계다.
 
+## 읽기 전용 MCP
+
+계정 모드의 `/mcp`는 Streamable HTTP로 네 도구를 제공한다. 사용자가 허용한 SpiritFlag Universe 공용 Clerk OAuth 앱의 access token을 온라인 검증한다. 서버는 허용된 client ID, 현재 환경의 정확한 `/mcp` audience, 만료·취소 상태, `profile` 권한과 Clerk 사용자 ID를 확인한다. 조회는 이 ID로 `readStudy`를 호출한다. 로컬 SQLite 모드에서는 MCP를 사용할 수 없다.
+
+| 도구 | 조회 |
+| --- | --- |
+| `get_study_plan` | 일·주·월 또는 지정 범위의 모든 학습일을 날짜순으로 반환한다. 휴식 기간, 여러 과목의 독립 계획, 차시가 없는 일차와 일정 없는 날을 표현한다. 각 차시의 연결 시간은 다른 학습일에 공부한 분량도 포함한다. |
+| `explore_study` | 기간의 계정 목표와 실제 시간, 과목별·활동별 시간, 해당 기간의 진행 중 타이머를 반환한다. 과목 필터를 걸어도 계정 목표의 범위는 같다. |
+| `get_lesson_history` | 차시 ID 또는 제목으로 예정일, 강의·복습 이력, 연결된 개별 기록과 학습일별 시간 배분을 조회한다. |
+| `search_study_journal` | 기간·과목·본공부/틈공부·활동·계획 연결·메모로 저장된 기록을 찾는다. 기간을 생략하면 전체 이력에서 찾으며 원본 시간과 조회 기간에 해당하는 시간을 함께 반환한다. |
+
+예를 들어 `get_study_plan({period:"week",date:"2026-12-02"})`는 월요일 11월 30일부터 일요일 12월 6일까지, `get_study_plan({month:"2026-12"})`는 12월의 31일을 반환한다. 명시적 시작·종료일은 최대 366일이다. 개별 기록 목록은 `offset`, `limit`, `nextOffset`으로 이어서 조회한다.
+
+개발 MCP도 상용 Clerk 인스턴스를 사용한다. `CLERK_AUTHORIZATION_SERVER`는 `https://clerk.spiritflag.work`, `CLERK_OAUTH_CLIENT_ID`는 MoneyBook과 같은 ChatGPT 공용 클라이언트 메타데이터 URL인 `https://chatgpt.com/oauth/client.json`이다. `MCP_RESOURCE_URL`은 환경별로 지정한다. 개발 리소스는 `https://dev.studylog.spiritflag.work/mcp`, 운영용 리소스 주소는 `https://studylog.spiritflag.work/mcp`다. 연결 클라이언트는 해당 URL을 OAuth resource로 요청한다. `/.well-known/oauth-protected-resource/mcp`가 발급자와 리소스 주소를 알린다. Vercel이 개발 배포를 보호하는 경우 외부 클라이언트가 이 경로와 `/mcp`에 접근할 수 있어야 OAuth 연결을 시작할 수 있다.
+
 ## 검증
 
-- `npm test` — 학습일 경계, 목표·휴식 소급 반영, 기록 변경, 계정별 격리, 동시 저장 충돌과 재시작 후 복원을 검사한다. 서버 테스트에는 임시 SQLite DB를 사용한다.
+- `npm test` — 학습일 경계, 목표·휴식, 계정 격리, 동시 저장과 재시작 복원을 검사한다. MCP는 공식 클라이언트로 도구 발견과 호출을 검증하고 계획·기록의 시간 계산 및 OAuth 권한을 확인한다. 저장소 테스트에는 임시 SQLite DB를 사용한다.
 - `npm run test:e2e` — Playwright로 테스트 전용 개발 서버에서 PC와 모바일 크기의 브라우저 흐름을 확인한다.
 - `npm run typecheck`와 `npm run build` — 타입 검사와 프로덕션 빌드를 수행한다.
