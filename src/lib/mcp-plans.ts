@@ -1,7 +1,7 @@
 import { forSessionDays } from "./analytics";
 import { DAY_MS, dayRange, dayStartMs, shiftDay, studyDay } from "./dates";
 import { pageItems, resolvePeriod, selectSubjects, type StudyPeriodInput } from "./mcp-common";
-import { schedulePlan, sessionSeconds, type ScheduledDay } from "./plans";
+import { schedulePlan, schedulePlanPlacements, sessionSeconds, type ScheduledDay } from "./plans";
 import { StudyError, type Lesson, type Session, type StudyActivity, type StudyState, type Subject } from "./study";
 
 export interface PlanInput extends StudyPeriodInput {
@@ -53,6 +53,9 @@ function dayDescriptor(subject: Subject, day: ScheduledDay) {
   return {
     subjectId: subject.id, subjectName: subject.name,
     planDayId: day.id, planDayNumber: day.number, scheduledStudyDay: day.date,
+    ...(day.missed ? { missed: true } : {}),
+    ...(day.repeatedFrom ? { repeated: true, repeatedFromStudyDay: day.repeatedFrom } : {}),
+    ...(day.rescheduled ? { rescheduled: true } : {}),
   };
 }
 
@@ -61,7 +64,7 @@ export function getStudyPlan(state: StudyState, args: PlanInput, now: Date) {
   const subjects = selectSubjects(state, args.subject);
   const byLesson = Map.groupBy(state.sessions.filter((s) => s.mode !== "side" && s.lessonId), (s) => s.lessonId!);
   const byDayOnly = Map.groupBy(state.sessions.filter((s) => s.mode !== "side" && s.planDayId && !s.lessonId), (s) => s.planDayId!);
-  const plans = subjects.flatMap((subject) => schedulePlan(state, subject.id)
+  const plans = subjects.flatMap((subject) => schedulePlanPlacements(state, subject.id)
     .filter((day) => day.date >= startDay && day.date <= endDay)
     .map((day) => ({
       ...dayDescriptor(subject, day),
@@ -109,7 +112,11 @@ export function getLessonHistory(state: StudyState, args: LessonHistoryInput, no
       for (const [index, lesson] of day.lessons.entries()) {
         if (args.lessonId && lesson.id !== args.lessonId) continue;
         if (title && !lesson.title.includes(title)) continue;
-        candidates.push({ ...dayDescriptor(subject, day), ...lessonDescriptor(lesson, index) });
+        const scheduledStudyDays = [...new Set([day.date, ...(day.placements?.map((placement) => placement.date) ?? [])])].sort();
+        candidates.push({
+          ...dayDescriptor(subject, day), ...lessonDescriptor(lesson, index),
+          ...(scheduledStudyDays.length > 1 ? { scheduledStudyDays } : {}),
+        });
       }
     }
   }

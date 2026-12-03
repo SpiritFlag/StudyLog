@@ -52,6 +52,33 @@ test("study plan preserves parallel subjects, rest dates, empty scheduled days a
   assert.equal(JSON.stringify(plan).includes("강의 메모"), false);
 });
 
+test("repeated dates report the same planned lessons and keep one lesson history", () => {
+  const state = fixture();
+  state.plans[0].days[0].placements = [
+    { date: "2026-12-01", missed: true },
+    { date: "2026-12-04", repeatedFrom: "2026-12-01" },
+  ];
+  state.plans[0].days[1].placements = [{ date: "2026-12-03", rescheduled: true }];
+  state.plans[0].days[1].lessons = [{ id: "account-continuation", title: "계속" }];
+  const plan = getStudyPlan(state, { subject: "accounts", startDay: "2026-12-01", endDay: "2026-12-05" }, now);
+  const [original, archived, repeated, following] = plan.days.flatMap(day => day.plans);
+  assert.equal(repeated.repeatedFromStudyDay, "2026-12-01");
+  assert.deepEqual([original.scheduledStudyDay, original.missed], ["2026-12-01", true]);
+  assert.deepEqual([repeated.scheduledStudyDay, repeated.repeated, repeated.missed], ["2026-12-04", true, undefined]);
+  assert.deepEqual([repeated.planDayId, repeated.lessons[0].lessonId], [original.planDayId, original.lessons[0].lessonId]);
+  assert.deepEqual([following.planDayNumber, following.scheduledStudyDay], [2, "2026-12-05"]);
+  assert.deepEqual([archived.scheduledStudyDay, archived.rescheduled, archived.planDayId], ["2026-12-03", true, following.planDayId]);
+
+  const history = getLessonHistory(state, { lessonId: "account-intro" }, now);
+  assert.equal(history.scheduledStudyDay, "2026-12-01");
+  assert.deepEqual(history.scheduledStudyDays, ["2026-12-01", "2026-12-04"]);
+  assert.equal(history.recordCount, 3);
+
+  const movedHistory = getLessonHistory(state, { lessonId: "account-continuation" }, now);
+  assert.equal(movedHistory.scheduledStudyDay, "2026-12-05");
+  assert.deepEqual(movedHistory.scheduledStudyDays, ["2026-12-03", "2026-12-05"]);
+});
+
 test("monthly plans return every date and a day query before 05:00 uses the previous study day", () => {
   const state = createInitialState();
   const monthly = getStudyPlan(state, { month: "2028-02" }, now);

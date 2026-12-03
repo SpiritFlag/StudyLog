@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import { Clock3, Square } from "lucide-react";
 import { activeSession, type Session } from "@/lib/study";
-import { dayStats, studyDay, studyKind, studyKindLabels } from "@/lib/analytics";
-import { lessonSeconds, schedulePlan } from "@/lib/plans";
+import { dayStats, lessonSecondsOnDay, shiftDay, studyDay, studyKind, studyKindLabels } from "@/lib/analytics";
+import { lessonSeconds, schedulePlanPlacements } from "@/lib/plans";
 import { newSelection, PlanFields, sessionSelection, SubjectOptions, todaySubject, type StudySelection } from "./SessionFields";
 import { WeekCard } from "../Stats";
 import {
   Dialog,
   Dot,
+  dayLabel,
   digits,
   duration,
   readSeoul,
@@ -141,9 +142,17 @@ export function TimerView({
   }
   const subject = state.subjects.find((s) => s.id === selection.subjectId);
   const runningSubject = state.subjects.find((s) => s.id === active?.subjectId);
-  const currentGoal = useMemo(() => schedulePlan(state, selection.subjectId).find((day) => day.date === today),
+  const currentGoal = useMemo(() => schedulePlanPlacements(state, selection.subjectId).find((day) => day.date === today),
     [state, selection.subjectId, today]);
-  const totals = currentGoal?.lessons.map((lesson) => ({ ...lesson, seconds: lessonSeconds(state, lesson.id, now) })) ?? [];
+  const sourceDay = currentGoal?.repeatedFrom;
+  const sourceLabel = sourceDay && (sourceDay === shiftDay(today, -1) ? "어제" : dayLabel(sourceDay));
+  const previousSeconds = sourceDay ? lessonSecondsOnDay(state, sourceDay, now) : undefined;
+  const todaySeconds = sourceDay ? lessonSecondsOnDay(state, today, now) : undefined;
+  const totals = currentGoal?.lessons.map((lesson) => ({
+    ...lesson,
+    seconds: todaySeconds ? todaySeconds.get(lesson.id) ?? 0 : lessonSeconds(state, lesson.id, now),
+    previous: previousSeconds?.get(lesson.id) ?? 0,
+  })) ?? [];
   function isRunning(kind: TimerKind) {
     return !!active && active.subjectId === selection.subjectId && studyKind(active) === kind
       && (kind === "side" || ((active.planDayId ?? null) === selection.planDayId && (active.lessonId ?? null) === selection.lessonId));
@@ -229,14 +238,14 @@ export function TimerView({
               })}
             </div>
             <div className={styles.studyFields}>
-              <PlanFields state={state} selection={selection} onChange={select} />
+              <PlanFields state={state} selection={selection} placement={currentGoal} onChange={select} />
             </div>
             {onManageSubjects && <button type="button" className={styles.textButton} onClick={onManageSubjects}>과목 관리</button>}
           </div>
           <div className={styles.dailyLessons}>
             <div className={styles.panelTitle}>
               <h2>{subject.name} · 오늘의 차시 목표</h2>
-              {currentGoal && <span>{currentGoal.number}일차{totals.length > 0 && ` · ${totals.filter((lesson) => lesson.seconds >= 1).length}/${totals.length}차시`}</span>}
+              {currentGoal && <span>{currentGoal.number}일차{sourceDay && " · 이어서"}{totals.length > 0 && ` · ${totals.filter((lesson) => lesson.seconds >= 1).length}/${totals.length}차시`}</span>}
             </div>
             {totals.length ? (
               <ul>
@@ -245,7 +254,10 @@ export function TimerView({
                     <button type="button" onClick={() => select({ ...selection, planDayId: currentGoal!.id, lessonId: lesson.id })}
                       aria-pressed={selection.lessonId === lesson.id}>
                       <span className={styles.lessonMark} aria-label={lesson.seconds >= 1 ? "학습함" : "미학습"}>{lesson.seconds >= 1 ? "✓" : "○"}</span>
-                      <span>{lesson.title}</span><small>{duration(lesson.seconds)}</small>
+                      <span>{lesson.title}</span>
+                      <small>{sourceDay && "오늘 "}{duration(lesson.seconds)}
+                        {sourceLabel && lesson.previous >= 1 && <><br />{sourceLabel} {duration(lesson.previous)} 공부</>}
+                      </small>
                     </button>
                   </li>
                 ))}

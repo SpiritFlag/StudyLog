@@ -59,6 +59,9 @@
 .detail { border-top: 1px solid var(--line); padding-top: 14px; }
 .detail > h3 { margin: 0 0 10px; }
 .dayPlan + .dayPlan { margin-top: 12px; }
+.scheduleTools { border-top: 1px solid var(--line); padding-block: 14px; }
+.scheduleChanges { margin-block: 0 16px; padding-inline-start: 1.4em; }
+.planStatus { color: var(--muted); font-size: .78rem; }
 .dayHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .dayHeading h4 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text); font-size: .95rem; overflow-wrap: anywhere; }
 .subjectDot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }

@@ -4,8 +4,10 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { GET, POST } from "../src/app/api/study/route";
+import { schedulePlanPlacements } from "../src/lib/plans";
+import type { StudyAction } from "../src/lib/study";
 import { readStudy } from "../src/server/persistence";
 
 const host = "127.0.0.1:3000";
@@ -18,7 +20,7 @@ function mutation(version: number, action: unknown) {
   });
 }
 
-test("accepted changes survive a restart and stale devices refresh without overwriting", async (t) => {
+function useTestDatabase(t: TestContext) {
   const sqlitePath = join(tmpdir(), `studylog-test-${randomUUID()}.sqlite`);
   const previousEnv = process.env;
   process.env = { ...previousEnv, NODE_ENV: "test", VERCEL: "", STUDYLOG_LOCAL: "1", STUDYLOG_LOCAL_DB: sqlitePath };
@@ -26,6 +28,10 @@ test("accepted changes survive a restart and stale devices refresh without overw
     process.env = previousEnv;
     rmSync(sqlitePath, { force: true });
   });
+}
+
+test("accepted changes survive a restart and stale devices refresh without overwriting", async (t) => {
+  useTestDatabase(t);
 
   // Local browser proxies can attach a non-loopback chain to a loopback request.
   const read = await GET(new Request(api, { headers: { host, "x-forwarded-for": "192.0.2.4" } }));
@@ -54,6 +60,43 @@ test("accepted changes survive a restart and stale devices refresh without overw
   const badAction = await POST(mutation(2, { type: "unknown" }));
   assert.equal(badAction.status, 400);
   assert.equal((await readStudy("local")).version, 2);
+});
+
+test("manual missed and repeated dates survive reloading and ordinary plan edits", async (t) => {
+  useTestDatabase(t);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T12:00:00+09:00") });
+  const subjectId = "accounting";
+  const plan = {
+    subjectId, startDay: "2026-12-02",
+    days: [
+      { id: "day-1", lessons: [{ id: "lesson-1", title: "원래 제목" }] },
+      { id: "day-2", lessons: [] },
+    ],
+  };
+  const actions: StudyAction[] = [
+    { type: "subject.save", id: subjectId, name: "회계", color: "#123456", categoryId: "stage-2" },
+    { type: "plan.save", plan },
+    { type: "plan.day.missed", subjectId, planDayId: "day-1", date: "2026-12-02", missed: true },
+    { type: "plan.day.repeat", subjectId, planDayId: "day-1", fromDate: "2026-12-02", toDate: "2026-12-03" },
+    { type: "plan.save", plan: { ...plan, days: [
+      { ...plan.days[0], lessons: [{ id: "lesson-1", title: "바꾼 제목" }] }, plan.days[1],
+    ] } },
+  ];
+  for (const [version, action] of actions.entries()) {
+    const response = await POST(mutation(version, action));
+    assert.equal(response.status, 200, await response.text());
+  }
+  const response = await GET(new Request(api, { headers: { host } }));
+  assert.equal(response.status, 200);
+  const { version, state } = await response.json();
+  assert.equal(version, actions.length);
+  const schedule = schedulePlanPlacements(state, subjectId);
+  assert.deepEqual(schedule.map(day => [day.id, day.date, !!day.missed, !!day.repeated]), [
+    ["day-1", "2026-12-02", true, false],
+    ["day-1", "2026-12-03", false, true],
+    ["day-2", "2026-12-04", false, false],
+  ]);
+  assert.deepEqual(schedule[1].lessons, [{ id: "lesson-1", title: "바꾼 제목" }]);
 });
 
 test("local mode requires loopback access and is unavailable in production", async t => {

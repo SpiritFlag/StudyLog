@@ -42,12 +42,12 @@ export function createStudyMcpHandler(load: (ownerId: string) => Promise<StudySn
     }, (args, ctx) => run(ctx.http?.authInfo, (state, now) => exploreStudy(state, args, now)));
 
     server.registerTool("get_study_plan", {
-      description: "일·주·월 또는 지정 기간의 전체 계획표. 휴식, 일정 없는 날, 차시 미입력 일차를 포함해 날짜순으로 반환한다. 차시의 학습함 표시는 연결된 시간이 1초 이상이라는 뜻이다.",
+      description: "일·주·월 또는 지정 기간의 전체 계획표. 휴식, 일정 없는 날, 차시 미입력 일차를 포함해 날짜순으로 반환한다. 이월된 일차는 원래 날짜와 다시 배치한 날짜에 같은 일차 ID로 나타난다. 차시의 학습함 표시는 연결된 시간이 1초 이상이라는 뜻이다.",
       inputSchema: z.strictObject(periodFields), annotations,
     }, (args, ctx) => run(ctx.http?.authInfo, (state, now) => getStudyPlan(state, args, now)));
 
     server.registerTool("get_lesson_history", {
-      description: "차시 ID 또는 차시 제목으로 예정일과 실제 학습일, 강의·복습별 시간과 개별 기록을 조회한다. 같은 제목의 차시는 후보 ID로 선택한다.",
+      description: "차시 ID 또는 차시 제목으로 예정일, 이월 날짜, 실제 학습일, 강의·복습별 시간과 개별 기록을 조회한다. 같은 제목의 차시는 후보 ID로 선택한다.",
       inputSchema: z.strictObject({ subject, lessonId: name.optional(), title: name.optional(), ...pagination }), annotations,
     }, (args, ctx) => run(ctx.http?.authInfo, (state, now) => getLessonHistory(state, args, now)));
 

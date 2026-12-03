@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cumulative, dayStats, GOAL_START, goalForDay, periodBounds, studyDay, summary } from "../src/lib/analytics";
 import { activeSession, applyAction, createInitialState, DEFAULT_GROUP_ID, normalizeStudyState, StudyError, type Session, type StudyState } from "../src/lib/study";
-import { lessonSeconds, schedulePlan } from "../src/lib/plans";
+import { lessonSeconds, schedulePlan, schedulePlanPlacements } from "../src/lib/plans";
 
 const now = "2026-12-02T21:00:00+09:00";
 
@@ -123,6 +123,80 @@ function planned() {
     days: ["one", "two", "three", "four"].map((id) => ({ id, lessons: [{ id: id + "-lesson", title: id }] })),
   } }, now);
 }
+
+test("repeating a partially studied plan day keeps its lesson identity and moves pending days past rests", () => {
+  const previousDate = "2026-12-01";
+  const today = "2026-12-02";
+  let state = save(planned(), { id: "partial", day: previousDate, minutes: 20, lessonId: "two-lesson" });
+  state = applyAction(state, { type: "rest.save", rest: {
+    id: "break", startDay: "2026-12-03", endDay: "2026-12-03", reason: "휴식",
+  } }, now);
+  const action = { type: "plan.day.repeat", subjectId: "accounting", planDayId: "two", fromDate: previousDate, toDate: today };
+  const next = applyAction(state, action, now);
+  assert.equal(next.sessions, state.sessions);
+  assert.equal(goalForDay(next, previousDate), goalForDay(state, previousDate));
+  const occurrences = schedulePlanPlacements(next, "accounting");
+  assert.deepEqual(occurrences.map(({ id, date }) => [id, date]), [
+    ["one", "2026-11-30"], ["two", previousDate], ["two", today], ["three", "2026-12-04"], ["four", "2026-12-05"],
+  ]);
+  assert.equal(occurrences[1].missed, true);
+  assert.equal(occurrences[2].repeatedFrom, previousDate);
+  assert.equal(occurrences[1].number, occurrences[2].number);
+  assert.deepEqual(occurrences[1].lessons, occurrences[2].lessons);
+  assert.equal(applyAction(next, action, "2026-12-03T05:00:00+09:00"), next);
+  assert.throws(() => applyAction(state, action, "2026-12-02T04:59:59+09:00"), StudyError);
+  const unmarked = applyAction(next, {
+    type: "plan.day.missed", subjectId: "accounting", planDayId: "two", date: previousDate, missed: false,
+  }, now);
+  assert.equal(schedulePlanPlacements(unmarked, "accounting")[1].missed, false);
+  assert.equal(schedulePlanPlacements(unmarked, "accounting")[2].repeatedFrom, previousDate);
+
+  const edited = applyAction(next, { type: "plan.save", plan: next.plans[0] }, now);
+  const resumed = save(edited, { id: "resumed", day: today, minutes: 15, lessonId: "two-lesson" });
+  const deleted = applyAction(applyAction(resumed, { type: "session.delete", id: "partial" }, now),
+    { type: "session.delete", id: "resumed" }, now);
+  assert.equal(lessonSeconds(resumed, "two-lesson"), 35 * 60);
+  assert.deepEqual(schedulePlanPlacements(deleted, "accounting").map(({ id, date }) => [id, date]),
+    occurrences.map(({ id, date }) => [id, date]));
+});
+
+test("repeating after a longer gap archives elapsed pending slots and leaves started days on their original dates", () => {
+  const state = save(planned(), { id: "started-three", day: "2026-12-02", minutes: 15, lessonId: "three-lesson" });
+  const action = { type: "plan.day.repeat", subjectId: "accounting", planDayId: "one", fromDate: "2026-11-30", toDate: "2026-12-04" };
+  const next = applyAction(state, action, "2026-12-04T13:00:00+09:00");
+  const occurrences = schedulePlanPlacements(next, "accounting");
+  assert.deepEqual(occurrences.filter((row) => row.rescheduled).map(({ id, date, missed }) => [id, date, missed]), [
+    ["two", "2026-12-01", undefined], ["four", "2026-12-03", undefined],
+  ]);
+  assert.deepEqual(schedulePlan(next, "accounting").map(({ date }) => date),
+    ["2026-11-30", "2026-12-05", "2026-12-02", "2026-12-06"]);
+  assert.equal(next.sessions, state.sessions);
+});
+
+test("a missed mark keeps the current schedule and repeat rejects a date already fixed for that subject", () => {
+  const original = planned();
+  const mark = { type: "plan.day.missed", subjectId: "accounting", planDayId: "two", date: "2026-12-01", missed: true };
+  const marked = applyAction(original, mark, now);
+  assert.deepEqual(schedulePlan(marked, "accounting").map(({ date }) => date),
+    schedulePlan(original, "accounting").map(({ date }) => date));
+  assert.equal(schedulePlanPlacements(marked, "accounting")[1].missed, true);
+  assert.equal(applyAction(marked, mark, now), marked);
+  const plan = marked.plans[0];
+  const withoutMarked = { ...plan, days: plan.days.filter((day) => day.id !== "two") };
+  assert.throws(() => applyAction(marked, { type: "plan.save", plan: withoutMarked }, now), StudyError);
+  const cleared = applyAction(marked, { ...mark, missed: false }, now);
+  assert.equal(schedulePlanPlacements(cleared, "accounting")[1].missed, undefined);
+  assert.equal(cleared.plans[0].days[1].placements, undefined);
+  assert.doesNotThrow(() => applyAction(cleared, { type: "plan.save", plan: withoutMarked }, now));
+
+  const repeat = { type: "plan.day.repeat", subjectId: "accounting", planDayId: "two", fromDate: "2026-12-01", toDate: "2026-12-02" };
+  const started = save(marked, { id: "already-started", day: "2026-12-02", minutes: 15, lessonId: "three-lesson" });
+  assert.throws(() => applyAction(started, repeat, now), StudyError);
+
+  const planMoved = applyAction(marked, { type: "plan.save", plan: { ...plan, startDay: "2026-12-02" } }, now);
+  assert.equal(schedulePlan(planMoved, "accounting")[0].date, "2026-12-02");
+  assert.throws(() => applyAction(planMoved, repeat, now), StudyError);
+});
 
 test("empty plan days stay scheduled and can gain lessons after day-only study", () => {
   const days = Array.from({ length: 14 }, (_, i) => ({ id: `day-${i + 1}`, lessons: [] }));

@@ -68,6 +68,19 @@ export function forSessionDays(session: Session, from: number, until: number, no
   }
 }
 
+export function lessonSecondsOnDay(state: StudyState, day: string, now: number): Map<string, number> {
+  const start = dayStartMs(day);
+  const totals = new Map<string, number>();
+  for (const session of state.sessions) {
+    const lessonId = session.lessonId;
+    if (!lessonId) continue;
+    forSessionDays(session, start, start + DAY_MS, now, (_, seconds) => {
+      totals.set(lessonId, (totals.get(lessonId) ?? 0) + seconds);
+    });
+  }
+  return totals;
+}
+
 function collectDays(state: StudyState, startDay: string, endDay: string, now: Instant): DayStats[] {
   const days = dayRange(startDay, endDay).map((day): DayStats => {
     const rest = restForDay(state, day);

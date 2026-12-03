@@ -1,5 +1,5 @@
 import { GOAL_START, isDay, studyDay } from "./dates";
-import { schedulePlan } from "./plans";
+import { schedulePlan, schedulePlanPlacements } from "./plans";
 
 export { GOAL_START } from "./dates";
 
@@ -16,7 +16,13 @@ export interface SessionDetails {
   lessonId?: string | null;
 }
 export interface Lesson { id: string; title: string }
-export interface PlanDay { id: string; lessons: Lesson[]; fixedDate?: string }
+export interface PlanPlacement {
+  date: string;
+  missed?: boolean;
+  repeatedFrom?: string;
+  rescheduled?: boolean;
+}
+export interface PlanDay { id: string; lessons: Lesson[]; fixedDate?: string; placements?: PlanPlacement[] }
 export interface SubjectPlan { subjectId: string; startDay: string; days: PlanDay[] }
 export interface Session extends SessionDetails {
   id: string;
@@ -52,6 +58,8 @@ export type StudyAction =
   | { type: "session.memo"; id: string; memo: string }
   | { type: "session.assign"; id: string; lessonId: string | null; planDayId?: string | null }
   | { type: "plan.save"; plan: SubjectPlan }
+  | { type: "plan.day.repeat"; subjectId: string; planDayId: string; fromDate: string; toDate: string }
+  | { type: "plan.day.missed"; subjectId: string; planDayId: string; date: string; missed: boolean }
   | ({ type: "goal.set" } & Goal)
   | { type: "rest.save"; rest: Rest }
   | { type: "rest.delete"; id: string };
@@ -187,7 +195,8 @@ function withSessions(state: StudyState, sessions: Session[]): StudyState {
     return { ...plan, days: plan.days.map((day, index) => {
       if (assigned.has(day.id)) return day.fixedDate ? day : { ...day, fixedDate: schedule[index].date };
       if (!day.fixedDate) return day;
-      return { id: day.id, lessons: day.lessons };
+      const { fixedDate: _fixedDate, ...unfixed } = day;
+      return unfixed;
     }) };
   });
   const next = { ...state, sessions, plans };
@@ -218,10 +227,13 @@ function savePlan(state: StudyState, raw: unknown): StudyState {
       const lesson = object(item);
       return { id: unique(lesson.id, lessonIds), title: requiredText(lesson.title, "차시 이름") };
     });
-    const fixedDate = previous?.days.find((item) => item.id === id)?.fixedDate;
-    return fixedDate ? { id, lessons, fixedDate } : { id, lessons };
+    const saved = previous?.days.find((item) => item.id === id);
+    return { ...saved, id, lessons };
   });
   const linkedDays = new Map(days.map((day) => [day.id, new Set(day.lessons.map((lesson) => lesson.id))]));
+  if (previous?.days.some((day) => day.placements?.length && !linkedDays.has(day.id))) {
+    throw new StudyError("이월 또는 미달성 이력이 있는 일차는 삭제할 수 없어.", 409);
+  }
   for (const session of state.sessions) {
     if (session.subjectId !== subjectId || !session.planDayId) continue;
     const lessons = linkedDays.get(session.planDayId);
@@ -232,6 +244,82 @@ function savePlan(state: StudyState, raw: unknown): StudyState {
   if (days.length === 0) return { ...state, plans: otherPlans };
   const plan = { subjectId, startDay, days };
   return checkSchedules({ ...state, plans: [...otherPlans, plan] }, [plan]);
+}
+
+function setPlacement(day: PlanDay, placement: PlanPlacement): PlanDay {
+  const placements = [...(day.placements ?? []).filter((item) => item.date !== placement.date), placement];
+  return { ...day, placements: placements.sort((left, right) => left.date.localeCompare(right.date)) };
+}
+
+function removePlacement(day: PlanDay, date: string): PlanDay {
+  const { placements = [], ...original } = day;
+  const remaining = placements.filter((placement) => placement.date !== date);
+  return remaining.length ? { ...original, placements: remaining } : original;
+}
+
+function savePlanDays(state: StudyState, plan: SubjectPlan, days: PlanDay[]) {
+  const next = { ...plan, days };
+  return checkSchedules({ ...state, plans: state.plans.map((item) => item === plan ? next : item) }, [next]);
+}
+
+function findPlanDay(state: StudyState, action: Record<string, unknown>) {
+  const subjectId = identifier(action.subjectId);
+  const planDayId = identifier(action.planDayId);
+  const plan = state.plans.find((item) => item.subjectId === subjectId);
+  const dayIndex = plan?.days.findIndex((item) => item.id === planDayId) ?? -1;
+  if (!plan || dayIndex < 0) throw new StudyError("해당 과목의 계획 일차를 찾을 수 없어.", 404);
+  return { plan, dayIndex, day: plan.days[dayIndex] };
+}
+
+function changeMissedPlacement(state: StudyState, action: Record<string, unknown>, today: string): StudyState {
+  const { plan, day } = findPlanDay(state, action);
+  const date = dayValue(action.date);
+  const missed = action.missed;
+  if (typeof missed !== "boolean") throw new StudyError("미달성 표시를 확인해 줘.");
+  if (date >= today) throw new StudyError("지난 학습일의 계획을 선택해 줘.");
+  const occurrence = schedulePlanPlacements(state, plan.subjectId).find((item) => item.id === day.id && item.date === date);
+  if (!occurrence) throw new StudyError("선택한 날의 계획이 바뀌었어. 달력에서 다시 선택해 줘.", 409);
+  if (Boolean(occurrence.missed) === missed) return state;
+  const saved = day.placements?.find((item) => item.date === date);
+  const hasOtherHistory = saved?.rescheduled || saved?.repeatedFrom ||
+    day.placements?.some((item) => item.repeatedFrom === date);
+  const changed = missed || hasOtherHistory
+    ? setPlacement(day, { ...saved, date, missed })
+    : removePlacement(day, date);
+  return savePlanDays(state, plan, plan.days.map((item) => item === day ? changed : item));
+}
+
+function repeatPlanDay(state: StudyState, action: Record<string, unknown>, today: string): StudyState {
+  const { plan, dayIndex, day } = findPlanDay(state, action);
+  const fromDate = dayValue(action.fromDate);
+  const toDate = dayValue(action.toDate);
+  const existing = day.placements?.find((placement) => placement.date === toDate);
+  if (existing?.repeatedFrom === fromDate) return state;
+  if (fromDate >= toDate) throw new StudyError("지난 학습일의 계획을 선택해 줘.");
+  if (toDate !== today) throw new StudyError("학습일이 바뀌었어. 오늘 일정을 다시 확인해 줘.", 409);
+  const source = schedulePlanPlacements(state, plan.subjectId).find((item) => item.id === day.id && item.date === fromDate);
+  if (!source) throw new StudyError("선택한 날의 계획이 바뀌었어. 달력에서 다시 선택해 줘.", 409);
+  const canonical = schedulePlan(state, plan.subjectId);
+  const occupied = plan.days.some((item, index) => item.id !== day.id &&
+    ((index < dayIndex && canonical[index].date === toDate) || item.fixedDate === toDate ||
+      item.placements?.some((placement) => placement.date === toDate)));
+  if (existing || occupied) throw new StudyError("오늘은 이미 일정이 고정된 일차가 있어. 오늘 계획을 확인해 줘.", 409);
+
+  const savedSource = day.placements?.find((item) => item.date === fromDate);
+  const repeated = setPlacement(setPlacement(day, { ...savedSource, date: fromDate, missed: true }),
+    { date: toDate, repeatedFrom: fromDate });
+  const assigned = new Set(state.sessions.filter((session) => session.subjectId === plan.subjectId).map((session) => session.planDayId));
+  const days = plan.days.map((item, index) => {
+    if (index === dayIndex) return repeated;
+    if (index < dayIndex || item.fixedDate || assigned.has(item.id) || canonical[index].date >= toDate) return item;
+    // Past pending days keep their calendar dates and can still be scheduled after today's repeat.
+    const date = canonical[index].date;
+    const placements = (item.placements ?? []).map((placement) => placement.date < toDate
+      ? { ...placement, rescheduled: true } : placement);
+    return placements.some((placement) => placement.date === date) ? { ...item, placements }
+      : setPlacement({ ...item, placements }, { date, rescheduled: true });
+  });
+  return savePlanDays(state, plan, days);
 }
 
 function ensureNoOverlap(sessions: Session[], session: Session) {
@@ -370,6 +458,8 @@ export function applyAction(state: StudyState, input: unknown, clock: string | D
       return withSessions(state, upsert(state.sessions, { ...session, ...details }));
     }
     case "plan.save": return savePlan(state, action.plan);
+    case "plan.day.missed": return changeMissedPlacement(state, action, today);
+    case "plan.day.repeat": return repeatPlanDay(state, action, today);
     case "goal.set": {
       const day = dayValue(action.day);
       const minutes = minuteValue(action.minutes);

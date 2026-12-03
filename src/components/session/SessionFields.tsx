@@ -1,5 +1,5 @@
 import type { Session, StudyActivity, StudyMode, StudyState } from "@/lib/study";
-import { schedulePlan } from "@/lib/plans";
+import { schedulePlan, schedulePlanPlacements, type ScheduledDay } from "@/lib/plans";
 import { activityLabels } from "@/lib/analytics";
 import { dayStart } from "./ui";
 import styles from "./session.module.css";
@@ -29,7 +29,7 @@ export function recentSubject(state: StudyState, subjects = state.subjects): str
 
 export function todaySubject(state: StudyState, today: string): string {
   const scheduled = state.subjects.filter((subject) =>
-    schedulePlan(state, subject.id).some((day) => day.date === today));
+    schedulePlanPlacements(state, subject.id).some((day) => day.date === today));
   return recentSubject(state, scheduled.length ? scheduled : state.subjects);
 }
 
@@ -44,7 +44,7 @@ export function sessionSelection(session: Session): StudySelection {
 }
 
 export function newSelection(state: StudyState, subjectId: string, day?: string): StudySelection {
-  const scheduled = day && schedulePlan(state, subjectId).find((item) => item.date === day);
+  const scheduled = day && schedulePlanPlacements(state, subjectId).find((item) => item.date === day);
   return { subjectId, activity: "lecture", mode: "main", planDayId: scheduled ? scheduled.id : null, lessonId: null };
 }
 
@@ -64,7 +64,7 @@ type FieldProps = {
   onChange: (selection: StudySelection) => void;
 };
 
-export function PlanFields({ state, selection, onChange }: FieldProps) {
+export function PlanFields({ state, selection, onChange, placement }: FieldProps & { placement?: ScheduledDay }) {
   const days = schedulePlan(state, selection.subjectId);
   if (!days.length) return null;
   const selectedDay = days.find((day) => day.id === selection.planDayId);
@@ -73,7 +73,7 @@ export function PlanFields({ state, selection, onChange }: FieldProps) {
       계획 일차
       <select value={selectedDay?.id ?? ""} onChange={(e) => onChange({ ...selection, planDayId: e.target.value || null, lessonId: null })}>
         <option value="">일차 지정 안 함</option>
-        {days.map((day) => <option key={day.id} value={day.id}>{day.number}일차 · {day.date}</option>)}
+        {days.map((day) => <option key={day.id} value={day.id}>{day.number}일차 · {placement?.id === day.id ? placement.date : day.date}</option>)}
       </select>
     </label>
     <label className={styles.field}>

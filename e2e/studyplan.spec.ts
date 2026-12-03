@@ -148,3 +148,64 @@ test("전체 계획 달력, 차시 편집과 기록 연결, 실제 일차 탭과
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("지난 일차의 미달성을 남기고 같은 차시를 오늘 이어서 공부한다", async ({ page }) => {
+  const today = studyDay();
+  const initial: StudyState = (await (await page.request.get("/api/study")).json()).state;
+  let sourceDay = shiftDay(today, -1);
+  while (initial.rests.some(rest => rest.startDay <= sourceDay && sourceDay <= rest.endDay)) {
+    sourceDay = shiftDay(sourceDay, -1);
+  }
+  const tomorrow = shiftDay(today, 1);
+  const subject = "이월 검증 과목";
+  const subjectId = "repeat-plan-subject";
+  const firstDayId = "repeat-first-day";
+  const lessonId = "repeat-lesson";
+
+  await seed(page, { type: "subject.save", id: subjectId, categoryId: "stage-2", color: "#91d5c7", name: subject });
+  await seed(page, { type: "plan.save", plan: { subjectId, startDay: sourceDay, days: [
+    { id: firstDayId, lessons: [{ id: lessonId, title: "이어 듣는 강의" }, { id: "repeat-other-lesson", title: "다음 차시" }] },
+    { id: "repeat-second-day", lessons: [] },
+    { id: "repeat-third-day", lessons: [] },
+  ] } });
+  await seed(page, { type: "session.save", session: {
+    id: "repeat-partial-session", subjectId, planDayId: firstDayId, lessonId, day: sourceDay,
+    minutes: 20, startedAt: null, endedAt: null, memo: "강의 일부", mode: "main", activity: "lecture",
+  } });
+
+  await page.goto("/#goals");
+  await expect(page.getByRole("heading", { name: "학습 계획" })).toBeVisible();
+  const cell = (date: string, number: number) =>
+    page.getByRole("button", { name: new RegExp(`^${date}.*${subject} ${number}일차`) });
+  if (!await cell(sourceDay, 1).count()) await page.getByRole("button", { name: "이전 달", exact: true }).click();
+  await cell(sourceDay, 1).click();
+  await page.getByRole("region", { name: subject + " 1일차" }).getByRole("button", { name: "차시 편집" }).click();
+  await page.getByRole("button", { name: "미달성 표시", exact: true }).click();
+  await expect(cell(sourceDay, 1)).toHaveAccessibleName(/미달성/);
+
+  await page.getByRole("region", { name: subject + " 1일차" }).getByRole("button", { name: "차시 편집" }).click();
+  await page.getByRole("button", { name: "오늘 한 번 더 배치" }).click();
+  const preview = page.getByRole("dialog", { name: "1일차를 오늘 한 번 더 배치할까?" });
+  await expect(preview.getByText(/2일차 →/)).toBeVisible();
+  const before = await (await page.request.get("/api/study")).json();
+  await preview.getByRole("button", { name: "기존 계획 유지" }).click();
+  await expect(preview).toHaveCount(0);
+  expect((await (await page.request.get("/api/study")).json()).version).toBe(before.version);
+
+  await page.getByRole("button", { name: "오늘 한 번 더 배치" }).click();
+  await preview.getByRole("button", { name: "이월하고 이후 일정 순연" }).click();
+  await expect(cell(today, 1)).toHaveAccessibleName(/이어서/);
+  if (!await cell(tomorrow, 2).count()) await page.getByRole("button", { name: "다음 달", exact: true }).click();
+  await expect(cell(tomorrow, 2)).toBeVisible();
+  await page.reload();
+  await expect(cell(today, 1)).toHaveAccessibleName(/이어서/);
+
+  await page.getByRole("link", { name: "오늘의 공부", exact: true }).click();
+  await page.getByLabel("오늘의 과목").selectOption(subjectId);
+  await expect(page.getByLabel("계획 일차")).toHaveValue(firstDayId);
+  const lesson = page.getByRole("button", { name: /이어 듣는 강의/ });
+  await expect(lesson).toContainText("20분 공부");
+  await expect(page.getByRole("button", { name: /다음 차시/ })).toBeVisible();
+  await lesson.click();
+  await expect(page.getByLabel("학습 차시")).toHaveValue(lessonId);
+});

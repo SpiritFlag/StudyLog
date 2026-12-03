@@ -1,7 +1,7 @@
 import { forSessionDays, studyKind, summary, type StudyKind } from "./analytics";
 import { DAY_MS, dayStartMs, studyDay } from "./dates";
 import { pageItems, resolvePeriod, selectSubjects, type StudyPeriodInput } from "./mcp-common";
-import { schedulePlan, sessionSeconds } from "./plans";
+import { schedulePlanPlacements, sessionSeconds } from "./plans";
 import { activeSession, type StudyActivity, type StudyMode, type StudyState } from "./study";
 
 type ExploreInput = StudyPeriodInput & { subject?: string };
@@ -27,11 +27,14 @@ export function exploreStudy(state: StudyState, input: ExploreInput, now: Date) 
   const from = dayStartMs(period.startDay);
   const until = dayStartMs(period.endDay) + DAY_MS;
   const bySubject = subjects.map(subject => {
-    const planned = schedulePlan(state, subject.id).filter(day => period.startDay <= day.date && day.date <= period.endDay);
+    const planned = new Map(schedulePlanPlacements(state, subject.id)
+      .filter(day => period.startDay <= day.date && day.date <= period.endDay)
+      .map(day => [day.id, day]));
     return {
       subjectId: subject.id, subjectName: subject.name, categoryId: subject.categoryId,
       actualSeconds: overall.subjectSeconds[subject.id] ?? 0, byKindSeconds: emptyKinds(),
-      plannedDayCount: planned.length, plannedLessonCount: planned.reduce((count, day) => count + day.lessons.length, 0),
+      plannedDayCount: planned.size,
+      plannedLessonCount: Array.from(planned.values()).reduce((count, day) => count + day.lessons.length, 0),
     };
   });
   const selected = new Map(bySubject.map(row => [row.subjectId, row]));

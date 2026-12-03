@@ -52,6 +52,19 @@ test("explore_study compares the account target with all subjects and attributes
   });
 });
 
+test("explore_study counts a repeated plan day once per queried period", () => {
+  const state = fixture();
+  state.plans[0].days[0].placements = [
+    { date: day, missed: true },
+    { date: "2026-12-03", repeatedFrom: day },
+  ];
+  for (const period of [{ date: "2026-12-03" }, { startDay: day, endDay: "2026-12-03" }]) {
+    const [accounting] = exploreStudy(state, { ...period, subject: "accounting" }, now).bySubject;
+    assert.equal(accounting.plannedDayCount, 1);
+    assert.equal(accounting.plannedLessonCount, 1);
+  }
+});
+
 test("journal attributes a split record to both periods without duplicating the original and leaves manual timestamps empty", () => {
   const state = fixture();
   const today = searchStudyJournal(state, dateInput, now);

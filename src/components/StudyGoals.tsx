@@ -2,9 +2,9 @@
 
 import { useMemo, useState, type CSSProperties } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, X } from "lucide-react";
-import { DAY_MS, periodBounds, studyDay } from "@/lib/dates";
-import { schedulePlan, type ScheduledDay } from "@/lib/plans";
-import type { Lesson, PlanDay, Session, Subject, SubjectPlan } from "@/lib/study";
+import { DAY_MS, dayStartMs, periodBounds, studyDay } from "@/lib/dates";
+import { schedulePlan, schedulePlanPlacements, type ScheduledDay } from "@/lib/plans";
+import { applyAction, type Lesson, type PlanDay, type Session, type StudyAction, type Subject, type SubjectPlan } from "@/lib/study";
 import { dayLabel, Dialog, type SessionViewProps } from "./session/ui";
 import styles from "./goals.module.css";
 
@@ -21,12 +21,13 @@ function resizeDays(days: PlanDay[], count: number) {
   return [...days, ...Array.from({ length: count - days.length }, newDay)];
 }
 
-function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCancel }: {
+function PlanEditor({ plan, subjectId, today, sessions, editDayId, schedule, onSave, onCancel }: {
   plan?: SubjectPlan;
   subjectId: string;
   today: string;
   sessions: Session[];
   editDayId?: string;
+  schedule?: Omit<DayScheduleEditorProps, "disabled">;
   onSave: (plan: SubjectPlan) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -41,8 +42,9 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
   const usedDays = new Set(sessions.map(s => s.planDayId));
   const savedLessons = new Set(plan?.days.flatMap(day => day.lessons.map(lesson => lesson.id)));
   const minDays = draft.days.reduce((min, day, i) =>
-    usedDays.has(day.id) || day.lessons.some(l => l.title.trim() || savedLessons.has(l.id)) ? i + 1 : min, 1);
+    usedDays.has(day.id) || day.placements?.length || day.lessons.some(l => l.title.trim() || savedLessons.has(l.id)) ? i + 1 : min, 1);
   const dayCount = Number(lengthInput);
+  const dirty = !!schedule && JSON.stringify(draft) !== source;
   // Keep bulk creation bounded before allocating UUIDs; longer existing plans remain editable.
   const maxDays = Math.max(9999, plan?.days.length ?? 0);
   const validCount = Number.isSafeInteger(dayCount) && dayCount >= minDays && dayCount <= maxDays;
@@ -53,7 +55,7 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
     setDraft({ ...draft, days });
     setLengthInput(String(days.length));
   }
-  return (
+  return <>
     <form className={styles.editor} onSubmit={async e => {
       e.preventDefault();
       if (busy || stale || !validCount) return;
@@ -77,7 +79,7 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
       {plan && validCount && dayCount > draft.days.length &&
         <p className={styles.hint}>저장하면 뒤에 빈 일차 {dayCount - draft.days.length}개가 추가돼.</p>}
       {lengthInput !== "" && dayCount < minDays && minDays > 1 &&
-        <p role="alert">차시나 공부 기록이 있는 {minDays}일차까지는 남겨 줘.</p>}
+        <p role="alert">차시나 기록이 있는 {minDays}일차까지는 남겨 줘.</p>}
       {draft.days.map((day, index) => (!editDayId || day.id === editDayId) && (!validCount || index < dayCount) && (
         <fieldset key={day.id} className={styles.editDay}>
           <legend>계획 {index + 1}일차</legend>
@@ -96,7 +98,7 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
           ))}
           <div className="button-row">
             <button type="button" className="text-btn" onClick={() => replaceDay(day.id, d => ({ ...d, lessons: [...d.lessons, newLesson()] }))}><Plus size={15} />차시 추가</button>
-            {!editDayId && <button type="button" className="text-btn" disabled={!validCount || dayCount <= 1 || usedDays.has(day.id) || day.lessons.some(l => usedLessons.has(l.id))}
+            {!editDayId && <button type="button" className="text-btn" disabled={!validCount || dayCount <= 1 || usedDays.has(day.id) || !!day.placements?.length || day.lessons.some(l => usedLessons.has(l.id))}
               onClick={() => {
                 setDraft({ ...draft, days: draft.days.filter(d => d.id !== day.id) });
                 setLengthInput(String(dayCount - 1));
@@ -109,7 +111,7 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
       <div className="button-row">
         <button className="primary" disabled={busy || stale}>계획 저장</button>
         <button type="button" className="subtle-btn" disabled={busy} onClick={onCancel}>취소</button>
-        {plan && !editDayId && !sessions.some(s => s.planDayId || s.lessonId) &&
+        {plan && !editDayId && !plan.days.some(day => day.placements?.length) && !sessions.some(s => s.planDayId || s.lessonId) &&
           <button type="button" className="text-btn" disabled={busy || stale} onClick={async () => {
             if (!window.confirm("이 과목의 공부 계획을 삭제할까?")) return;
             setBusy(true);
@@ -117,7 +119,78 @@ function PlanEditor({ plan, subjectId, today, sessions, editDayId, onSave, onCan
           }}>계획 삭제</button>}
       </div>
     </form>
-  );
+    {schedule && <>
+      {dirty && <p className={styles.hint}>일정을 바꾸려면 먼저 차시 편집을 저장해 줘.</p>}
+      <DayScheduleEditor {...schedule} disabled={dirty || stale || busy} />
+    </>}
+  </>;
+}
+
+type DayScheduleEditorProps = Pick<SessionViewProps, "state" | "act"> & {
+  subjectId: string;
+  day: ScheduledDay;
+  today: string;
+  disabled: boolean;
+  onChanged: (date: string) => void;
+};
+
+function DayScheduleEditor({ state, act, subjectId, day, today, disabled, onChanged }: DayScheduleEditorProps) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const repeat = useMemo(() => ({
+    type: "plan.day.repeat", subjectId, planDayId: day.id, fromDate: day.date, toDate: today,
+  } as const), [day.date, day.id, subjectId, today]);
+  const preview = useMemo(() => {
+    if (!open) return null;
+    try {
+      const next = applyAction(state, repeat, new Date(dayStartMs(repeat.toDate)));
+      if (next === state) return { error: "오늘 이미 이 일차를 이어서 공부하도록 배치했어." };
+      const before = new Map(schedulePlan(state, repeat.subjectId).map(item => [item.id, item.date]));
+      const moves = schedulePlan(next, repeat.subjectId)
+        .filter(item => item.id !== repeat.planDayId && before.get(item.id) !== item.date);
+      return { moves };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "바뀔 일정을 확인할 수 없어." };
+    }
+  }, [open, repeat, state]);
+
+  async function save(action: StudyAction, focus: string) {
+    if (disabled || busy) return;
+    setBusy(true);
+    try {
+      if (await act(action)) onChanged(focus);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className={styles.scheduleTools}>
+    <div className="button-row">
+      <button type="button" className="subtle-btn" disabled={disabled || busy}
+        onClick={() => setOpen(true)}>오늘 한 번 더 배치</button>
+      <button type="button" className="text-btn" disabled={disabled || busy} onClick={() => void save({
+        type: "plan.day.missed", subjectId, planDayId: day.id, date: day.date, missed: !day.missed,
+      }, day.date)}>{day.missed ? "미달성 표시 해제" : "미달성 표시"}</button>
+    </div>
+    {open && preview && <Dialog title={`${day.number}일차를 오늘 한 번 더 배치할까?`} onClose={() => setOpen(false)} busy={busy}>
+      {preview.moves ? <>
+        <p>{dayLabel(day.date)}은 미달성으로 기록하고, 오늘 차시 목록에 {day.number}일차를 다시 올려.</p>
+        {!!preview.moves.length && <ul className={styles.scheduleChanges}>
+          {preview.moves.slice(0, 5).map(item => <li key={item.id}>{item.number}일차 → {dayLabel(item.date)}</li>)}
+          {preview.moves.length > 5 && <li>이후 {preview.moves.length - 5}일차도 순연</li>}
+        </ul>}
+      </> : <p role="alert">{preview.error}</p>}
+      <div className="button-row">
+        <button type="button" className="primary" disabled={disabled || busy || !preview.moves}
+          onClick={() => void save(repeat, today)}>이월하고 이후 일정 순연</button>
+        <button type="button" className="subtle-btn" disabled={busy} onClick={() => setOpen(false)}>기존 계획 유지</button>
+      </div>
+    </Dialog>}
+  </div>;
+}
+
+function planDayStatus(day: ScheduledDay) {
+  return [day.repeated && "이어서", day.missed && "미달성", day.rescheduled && "순연됨"].filter(Boolean).join(" · ");
 }
 
 interface CalendarEntry {
@@ -146,7 +219,8 @@ function PlanCalendar({ byDate, selected, today, rests, onSelect }: {
     const date = iso.slice(0, 10);
     const entries = byDate.get(date) ?? [];
     const isRest = rests.some(r => r.startDay <= date && date <= r.endDay);
-    const labels = entries.map(({ subject, day }) => `${subject.name} ${day.number}일차`);
+    const labels = entries.map(({ subject, day }) =>
+      [`${subject.name} ${day.number}일차`, planDayStatus(day)].filter(Boolean).join(" · "));
     cells.push(<button key={date} type="button" className={styles.cell}
       data-outside={date.slice(0, 7) !== startDay.slice(0, 7)} data-today={date === today}
       aria-pressed={date === selected} aria-label={[date, ...labels, ...(isRest ? ["휴식"] : [])].join(" ")}
@@ -186,7 +260,7 @@ export default function StudyGoals({ state, act, now, onManageSubjects }: Sessio
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
     for (const subject of state.subjects) {
-      for (const day of schedulePlan(state, subject.id)) {
+      for (const day of schedulePlanPlacements(state, subject.id)) {
         const entry = { subject, day };
         const entries = map.get(day.date);
         if (entries) entries.push(entry); else map.set(day.date, [entry]);
@@ -207,15 +281,21 @@ export default function StudyGoals({ state, act, now, onManageSubjects }: Sessio
   if (editor && editingSubject) {
     const plan = state.plans.find(p => p.subjectId === editingSubject.id);
     const dayIndex = plan?.days.findIndex(day => day.id === editor.dayId) ?? -1;
+    const editingDay = entries.find(entry => entry.subject.id === editingSubject.id && entry.day.id === editor.dayId)?.day;
     return <section className={"panel " + styles.goals}>
       <div className="panel-top"><h2><CalendarDays size={19} />{editingSubject.name} · {dayIndex >= 0 ? `${dayIndex + 1}일차 차시 편집` : plan ? "계획 편집" : "계획 만들기"}</h2></div>
       <PlanEditor key={editingSubject.id} plan={plan} today={selected} subjectId={editingSubject.id}
         sessions={state.sessions.filter(s => s.subjectId === editingSubject.id)} editDayId={editor.dayId}
+        schedule={editingDay && editingDay.date < today ? {
+          state, act, subjectId: editingSubject.id, day: editingDay, today,
+          onChanged: focus => { setDate(focus); setEditor(null); },
+        } : undefined}
         onCancel={() => setEditor(null)} onSave={async next => {
           if (!await act({ type: "plan.save", plan: next })) return false;
           const selectedId = editor.dayId ?? entries.find(e => e.subject.id === next.subjectId)?.day.id;
-          const schedule = schedulePlan({ ...state, plans: [next] }, next.subjectId);
-          const focus = schedule.find(d => d.id === selectedId) ?? schedule[0];
+          const schedule = schedulePlanPlacements({ ...state, plans: [next] }, next.subjectId);
+          const focus = schedule.find(d => d.id === selectedId && d.date === selected)
+            ?? schedule.find(d => d.id === selectedId) ?? schedule[0];
           if (focus) setDate(focus.date);
           return true;
         }} />
@@ -236,7 +316,10 @@ export default function StudyGoals({ state, act, now, onManageSubjects }: Sessio
       {entries.map(({ subject, day }) => <section key={day.id}
         className={styles.dayPlan} aria-label={`${subject.name} ${day.number}일차`}>
         <div className={styles.dayHeading}>
-          <h4><span aria-hidden="true" className={styles.subjectDot} style={{ background: subject.color }} />{subject.name} {day.number}일차</h4>
+          <h4><span aria-hidden="true" className={styles.subjectDot} style={{ background: subject.color }} />
+            {subject.name} {day.number}일차
+            {planDayStatus(day) && <small className={styles.planStatus}>{planDayStatus(day)}</small>}
+          </h4>
           <button type="button" className="text-btn" onClick={() => setEditor({ subjectId: subject.id, dayId: day.id })}><Pencil size={15} />차시 편집</button>
         </div>
         {day.lessons.length > 0 ? <ol className={styles.lessons}>
